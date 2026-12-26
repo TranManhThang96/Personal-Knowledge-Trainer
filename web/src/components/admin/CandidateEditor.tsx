@@ -1,21 +1,19 @@
-import { useCallback, useRef } from "react";
 import { adminApi } from "../../api/endpoints";
 import type { AdminQuestion, Candidate } from "../../api/types";
 import type { CandidateDraft } from "../../lib/candidates";
 import type { Level } from "../../lib/levels";
-import { defaultMastery, legacyFormat } from "../../lib/questionForm";
+import type { MasteryLevel } from "../../lib/mastery";
 import { QuestionEditor } from "./QuestionEditor";
 
 function asQuestion(candidate: Candidate, topicId: number): AdminQuestion {
   const now = new Date().toISOString();
-  const format = legacyFormat(candidate.kind, candidate.content);
   return {
     id: candidate.id,
     topic_id: topicId,
     concept_id: 0,
     concept_title: "",
-    format,
-    mastery_level: defaultMastery(format),
+    format: candidate.format,
+    mastery_level: candidate.mastery_level,
     level: candidate.level,
     content: candidate.content,
     status: candidate.status,
@@ -23,9 +21,10 @@ function asQuestion(candidate: Candidate, topicId: number): AdminQuestion {
     source_id: null,
     created_at: now,
     updated_at: now,
-  };
+  } as AdminQuestion;
 }
 
+/** The step-3 question form, saving to a candidate (PATCH) instead of a question. */
 export function CandidateEditor({
   jobId,
   topicId,
@@ -45,11 +44,6 @@ export function CandidateEditor({
   onDraft?: (draft: CandidateDraft) => void;
   onOpenQuestion?: (questionId: number) => void;
 }) {
-  const saved = useRef<Candidate | null>(null);
-  const onDraftStable = useCallback(
-    (level: Level, content: Record<string, unknown>) => onDraft?.({ level, content }),
-    [onDraft],
-  );
   return (
     <QuestionEditor
       key={candidate.id}
@@ -60,20 +54,28 @@ export function CandidateEditor({
       onDiscard={onDiscard}
       onOpenQuestion={onOpenQuestion}
       initialLevel={draft?.level as Level | undefined}
+      initialMastery={draft?.mastery_level as MasteryLevel | undefined}
       initialContent={draft?.content}
-      onDraft={onDraft ? onDraftStable : undefined}
-      saveOverride={async ({ level, content }) => {
-        saved.current = null;
-        const stored = candidate.kind === "question"
-          ? { ...content, type: legacyFormat(candidate.kind, content) }
-          : content;
-        const next = await adminApi.patchCandidate(jobId, candidate.id, { level, content: stored });
-        saved.current = next;
-        return asQuestion(next, topicId);
+      onDraft={
+        onDraft
+          ? (level, content) =>
+              onDraft({
+                level,
+                mastery_level: draft?.mastery_level ?? candidate.mastery_level,
+                content,
+              })
+          : undefined
+      }
+      saveOverride={async ({ level, mastery_level, content }) => {
+        const next = await adminApi.patchCandidate(jobId, candidate.id, { level, mastery_level, content });
+        onDraft?.({
+          level: next.level as Level,
+          mastery_level: next.mastery_level,
+          content: next.content,
+        });
+        return next as unknown as AdminQuestion;
       }}
-      onSaved={() => {
-        if (saved.current) onSaved(saved.current);
-      }}
+      onSaved={(next) => onSaved(next as unknown as Candidate)}
     />
   );
 }

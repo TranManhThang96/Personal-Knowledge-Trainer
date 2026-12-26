@@ -1,25 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { adminApi, qk } from "../../api/endpoints";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { adminApi } from "../../api/endpoints";
 import { ApiError, messageFor } from "../../api/errors";
 import type { Candidate, Job } from "../../api/types";
-import { legacyFormat } from "../../lib/questionForm";
-import { questionTitle } from "../../lib/questionText";
-import { buildCommitItems, type CandidateDraft } from "../../lib/candidates";
+import {
+  buildCommitConcepts,
+  candidateTitle,
+  commitProblems,
+  defaultChoice,
+  excludeBlocking,
+  groupByConcept,
+  groupState,
+  initialSelection,
+  selectAll,
+  setGroupSelected,
+  similarCandidateId,
+  type CandidateDraft,
+  type ConceptChoice,
+} from "../../lib/candidates";
+import { FORMAT_LABELS, type GroupFormat } from "../../lib/jobGroups";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import { useConfirm } from "../ui/Confirm";
-import { EmptyState } from "./EmptyState";
 import { CandidateEditor } from "./CandidateEditor";
+import { ConceptPicker } from "./ConceptPicker";
+import { EmptyState } from "./EmptyState";
 import { QuestionDrawer } from "./QuestionDrawer";
-
-function identicalMatches(error: unknown): boolean {
-  if (!(error instanceof ApiError) || error.status !== 422) return false;
-  if (typeof error.detail !== "object" || error.detail === null) return false;
-  return Array.isArray((error.detail as { matches?: unknown }).matches);
-}
 
 export function ReviewModal({
   job,
@@ -45,66 +53,58 @@ export function ReviewModal({
   const [activeId, setActiveId] = useState<number | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const [drafts, setDrafts] = useState<Map<number, CandidateDraft>>(new Map());
+  const [choices, setChoices] = useState<Map<string, ConceptChoice>>(new Map());
   const [viewQuestionId, setViewQuestionId] = useState<number | null>(null);
   const initialized = useRef(false);
 
-  const candidates = query.data ?? [];
+  const candidates = useMemo(() => query.data ?? [], [query.data]);
+  const groups = useMemo(() => groupByConcept(candidates), [candidates]);
   const active = candidates.find((candidate) => candidate.id === activeId) ?? candidates[0] ?? null;
-  const activeIdForDraft = active?.id ?? null;
+  const activeGroup = groups.find((group) => group.candidates.some((c) => c.id === active?.id)) ?? null;
+  const problems = commitProblems(groups, choices, selected);
 
   useEffect(() => {
-    // Seed the selection once per open. Candidate edits replace query data and
-    // must not wipe the boxes the admin already ticked.
+    // Seed once per open. Editing a candidate replaces query data and must not wipe
+    // the boxes the admin already ticked or the concept names already typed.
     if (!open) {
       initialized.current = false;
       return;
     }
     if (!query.data || initialized.current) return;
     initialized.current = true;
-    setSelected(new Set(query.data.filter((candidate) => !candidate.blocking).map((candidate) => candidate.id)));
+    const seeded = groupByConcept(query.data);
+    setSelected(initialSelection(query.data));
     setActiveId(query.data.find((candidate) => !candidate.blocking)?.id ?? query.data[0]?.id ?? null);
     setPublish(false);
     setForced(new Set());
     setDrafts(new Map());
+    setChoices(new Map(seeded.map((group) => [group.key, defaultChoice(group)])));
   }, [open, query.data]);
 
   const rememberDraft = useCallback((id: number, draft: CandidateDraft) => {
-    setDrafts((current) => {
-      const existing = current.get(id);
-      if (existing && existing.level === draft.level && existing.content === draft.content) {
-        return current;
-      }
-      const next = new Map(current);
-      next.set(id, draft);
-      return next;
-    });
+    setDrafts((current) => new Map(current).set(id, draft));
   }, []);
-
-  const handleDraft = useCallback((draft: CandidateDraft) => {
-    if (activeIdForDraft !== null) rememberDraft(activeIdForDraft, draft);
-  }, [activeIdForDraft, rememberDraft]);
 
   const commit = useMutation({
     mutationFn: (forcedIds: ReadonlySet<number>) =>
       adminApi.commitJob(jobId, {
         publish,
-        items: buildCommitItems(candidates, selected, forcedIds, drafts),
+        concepts: buildCommitConcepts(groups, choices, selected, forcedIds, drafts),
       }),
     onSuccess: (result) => {
-      toast.show(
-        `Đã lưu ${result.saved} câu, bỏ ${result.skipped.length} câu trùng`,
-        result.skipped.length > 0 ? "warn" : "ok",
-      );
-      void client.invalidateQueries({ queryKey: qk.admin.questionsAll });
-      void client.invalidateQueries({ queryKey: qk.admin.conceptsAll });
-      void client.invalidateQueries({ queryKey: ["admin", "jobs"] });
-      void client.invalidateQueries({ queryKey: ["admin", "overview"] });
+      const parts = [`Đã lưu ${result.saved} câu`];
+      if (result.concepts_created > 0) parts.push(`${result.concepts_created} concept mới`);
+      if (result.skipped.length > 0) parts.push(`bỏ ${result.skipped.length} câu trùng`);
+      toast.show(parts.join(", "), result.skipped.length > 0 ? "warn" : "ok");
+      void client.invalidateQueries({ queryKey: ["admin"] });
       onClose();
     },
     onError: (error) => {
-      if (identicalMatches(error)) {
-        setForced(new Set(selected));
-        toast.show("Có câu tương tự câu đã có. Bấm Lưu lần nữa để giữ.", "warn");
+      const id = error instanceof ApiError && error.status === 422 ? similarCandidateId(error.detail) : null;
+      if (id !== null) {
+        setForced((current) => new Set(current).add(id));
+        setActiveId(id);
+        toast.show("Có câu tương tự câu đã có. Xem lại rồi bấm Lưu lần nữa để giữ.", "warn");
         return;
       }
       toast.show(messageFor(error), "danger");
@@ -115,7 +115,7 @@ export function ReviewModal({
     if (!active) return;
     const ok = await confirm({
       title: `Bỏ bản nháp #${active.id}?`,
-      body: questionTitle({ format: legacyFormat(active.kind, active.content), content: active.content }),
+      body: candidateTitle(active),
       confirmLabel: "Bỏ câu",
       tone: "danger",
     });
@@ -146,6 +146,11 @@ export function ReviewModal({
     });
   };
 
+  const shown = (key: string, fallback: string) => {
+    const choice = choices.get(key);
+    return choice?.mode === "new" && choice.title.trim() !== "" ? choice.title : fallback;
+  };
+
   return (
     <Modal
       open={open}
@@ -163,7 +168,7 @@ export function ReviewModal({
           </Button>
           <Button
             size="sm"
-            disabled={selected.size === 0 || commit.isPending || candidates.length === 0}
+            disabled={selected.size === 0 || commit.isPending || candidates.length === 0 || problems.length > 0}
             loading={commit.isPending}
             onClick={() => commit.mutate(forced)}
           >
@@ -177,45 +182,100 @@ export function ReviewModal({
       {query.data && candidates.length === 0 ? (
         <EmptyState title="Không còn câu nào" body="Tất cả candidate đã được xử lý." />
       ) : null}
-      <div className="grid h-[70vh] grid-cols-[380px_1fr] gap-4">
-        <ol className="overflow-auto border-r border-line pr-2">
-          {candidates.map((candidate) => {
-            const similar = candidate.similar?.[0];
-            return (
-              <li key={candidate.id} className={`flex items-start gap-2 border-b border-line p-2 ${active?.id === candidate.id ? "bg-accent-soft" : ""}`}>
-                <input
-                  type="checkbox"
-                  aria-label={`Chọn câu ${candidate.id}`}
-                  checked={selected.has(candidate.id)}
-                  onChange={(event) => toggle(candidate, event.target.checked)}
-                  className="mt-1 h-4 w-4"
-                />
-                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setActiveId(candidate.id)}>
-                  <span className="flex flex-wrap items-center gap-1 text-[12px] text-muted">
-                    #{candidate.id}
-                    <Badge tone="muted">{candidate.level}</Badge>
-                    {candidate.blocking ? (
-                      <Badge tone="danger">Trùng câu đã có</Badge>
-                    ) : similar ? (
-                      <Badge tone="warn">Giống {Math.round(similar.similarity * 100)}%</Badge>
-                    ) : null}
-                  </span>
-                  <span className="block truncate">
-                    {questionTitle({ format: legacyFormat(candidate.kind, candidate.content), content: candidate.content })}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-        <div className="overflow-auto" aria-busy={discarding}>
+      <div className="grid h-[70vh] grid-cols-[400px_1fr] gap-4">
+        <div className="grid min-h-0 grid-rows-[auto_1fr] gap-2 border-r border-line pr-2">
+          <div className="flex flex-wrap gap-1">
+            <Button size="sm" variant="secondary" onClick={() => setSelected(selectAll(candidates))}>
+              Chọn tất cả
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setSelected(new Set())}>
+              Bỏ chọn tất cả
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setSelected(excludeBlocking(selected, candidates))}>
+              Bỏ câu trùng
+            </Button>
+          </div>
+          <div className="overflow-auto">
+            {groups.map((group) => {
+              const state = groupState(group, selected);
+              return (
+                <section key={group.key} aria-label={`Concept ${group.title}`} className="mb-3">
+                  <header className="flex items-center gap-2 border-b border-line bg-surface-2 p-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Chọn cả concept ${group.title}`}
+                      checked={state === "all"}
+                      ref={(element) => {
+                        if (element) element.indeterminate = state === "some";
+                      }}
+                      onChange={(event) => setSelected(setGroupSelected(selected, group, event.target.checked))}
+                      className="h-4 w-4"
+                    />
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold"
+                      onClick={() => setActiveId(group.candidates[0]?.id ?? null)}
+                    >
+                      {shown(group.key, group.title)}
+                    </button>
+                    <span className="text-[12px] text-muted">{group.candidates.length} câu</span>
+                  </header>
+                  <ol>
+                    {group.candidates.map((candidate) => {
+                      const similar = candidate.similar?.[0];
+                      return (
+                        <li
+                          key={candidate.id}
+                          className={`flex items-start gap-2 border-b border-line p-2 pl-6 ${active?.id === candidate.id ? "bg-accent-soft" : ""}`}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`Chọn câu ${candidate.id}`}
+                            checked={selected.has(candidate.id)}
+                            disabled={candidate.status !== "pending"}
+                            onChange={(event) => toggle(candidate, event.target.checked)}
+                            className="mt-1 h-4 w-4"
+                          />
+                          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setActiveId(candidate.id)}>
+                            <span className="flex flex-wrap items-center gap-1 text-[12px] text-muted">
+                              #{candidate.id}
+                              <Badge tone="muted">{FORMAT_LABELS[candidate.format as GroupFormat] ?? candidate.format}</Badge>
+                              <Badge tone="muted">L{candidate.mastery_level}</Badge>
+                              <Badge tone="muted">{candidate.level}</Badge>
+                              {candidate.status === "saved" ? <Badge tone="ok">Đã lưu</Badge> : null}
+                              {candidate.blocking ? (
+                                <Badge tone="danger">Trùng câu đã có</Badge>
+                              ) : similar ? (
+                                <Badge tone="warn">Giống {Math.round(similar.similarity * 100)}%</Badge>
+                              ) : null}
+                            </span>
+                            <span className="block truncate">{candidateTitle(candidate)}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </section>
+              );
+            })}
+          </div>
+        </div>
+        <div className="grid content-start gap-3 overflow-auto" aria-busy={discarding}>
+          {activeGroup && job ? (
+            <ConceptPicker
+              topicId={job.topic_id}
+              group={activeGroup}
+              choice={choices.get(activeGroup.key) ?? defaultChoice(activeGroup)}
+              onChange={(choice) => setChoices((current) => new Map(current).set(activeGroup.key, choice))}
+            />
+          ) : null}
           {active && job ? (
             <CandidateEditor
               jobId={job.id}
               topicId={job.topic_id}
               candidate={active}
               draft={drafts.get(active.id)}
-              onDraft={handleDraft}
+              onDraft={(draft) => rememberDraft(active.id, draft)}
               onOpenQuestion={setViewQuestionId}
               onDiscard={() => void discard()}
               onSaved={(next) => {
@@ -227,7 +287,14 @@ export function ReviewModal({
           ) : null}
         </div>
       </div>
-      {commit.error && !identicalMatches(commit.error) ? (
+      {problems.length > 0 ? (
+        <ul role="alert" className="mt-2 list-disc pl-5 text-[12px] text-danger">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      ) : null}
+      {commit.error && similarCandidateId((commit.error as ApiError).detail) === null ? (
         <p role="alert" className="mt-2 text-[12px] text-danger">{messageFor(commit.error)}</p>
       ) : null}
       <QuestionDrawer
