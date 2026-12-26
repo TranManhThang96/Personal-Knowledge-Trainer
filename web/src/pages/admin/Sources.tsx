@@ -11,6 +11,7 @@ import { DataTable, type Column } from "../../components/admin/DataTable";
 import { EmptyState } from "../../components/admin/EmptyState";
 import { JobForm } from "../../components/admin/JobForm";
 import { PageHeader } from "../../components/admin/PageHeader";
+import { PasteGenerate } from "../../components/admin/PasteGenerate";
 import { ReviewModal } from "../../components/admin/ReviewModal";
 import { SourceDrawer } from "../../components/admin/SourceDrawer";
 import { Toolbar } from "../../components/admin/Toolbar";
@@ -196,6 +197,8 @@ export default function Sources() {
           </Button>
         }
       />
+
+      <PasteGenerate onReview={setReviewJob} />
 
       <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
         <section className="grid content-start gap-3">
