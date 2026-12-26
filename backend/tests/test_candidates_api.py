@@ -457,6 +457,35 @@ async def test_excluded_candidates_are_discarded_and_unknown_ids_reported(
         ).status == "discarded"
 
 
+async def test_similar_questions_in_one_commit_do_not_require_force(
+    admin_client, app, make_topic, make_source, make_job
+):
+    job, _, rows = await _seed_job(
+        app,
+        make_topic,
+        make_source,
+        make_job,
+        candidates=[
+            {
+                "format": "flashcard",
+                "content": {"front": "Thẻ E2E-my4m9q36-flashcard-0?", "back": "A"},
+            },
+            {
+                "format": "flashcard",
+                "content": {"front": "Thẻ E2E-my4m9q36-flashcard-2?", "back": "B"},
+            },
+        ],
+    )
+
+    response = await admin_client.post(
+        f"/api/admin/jobs/{job.id}/commit", json=_body(rows)
+    )
+
+    assert response.status_code == 200
+    assert response.json()["saved"] == 2
+    assert response.json()["skipped"] == []
+
+
 async def test_commit_requires_a_finished_job(
     admin_client, app, make_topic, make_source, make_job
 ):

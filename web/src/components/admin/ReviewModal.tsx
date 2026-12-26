@@ -55,7 +55,7 @@ export function ReviewModal({
   const [drafts, setDrafts] = useState<Map<number, CandidateDraft>>(new Map());
   const [choices, setChoices] = useState<Map<string, ConceptChoice>>(new Map());
   const [viewQuestionId, setViewQuestionId] = useState<number | null>(null);
-  const initialized = useRef(false);
+  const seededForJob = useRef<number | null>(null);
 
   const candidates = useMemo(() => query.data ?? [], [query.data]);
   const groups = useMemo(() => groupByConcept(candidates), [candidates]);
@@ -64,14 +64,15 @@ export function ReviewModal({
   const problems = commitProblems(groups, choices, selected);
 
   useEffect(() => {
-    // Seed once per open. Editing a candidate replaces query data and must not wipe
-    // the boxes the admin already ticked or the concept names already typed.
+    // Seed once per job. Editing a candidate replaces query data and must not wipe
+    // the boxes the admin already ticked or the concept names already typed; switching
+    // to another job must reseed so no selection leaks across jobs.
     if (!open) {
-      initialized.current = false;
+      seededForJob.current = null;
       return;
     }
-    if (!query.data || initialized.current) return;
-    initialized.current = true;
+    if (!query.data || seededForJob.current === jobId) return;
+    seededForJob.current = jobId;
     const seeded = groupByConcept(query.data);
     setSelected(initialSelection(query.data));
     setActiveId(query.data.find((candidate) => !candidate.blocking)?.id ?? query.data[0]?.id ?? null);
@@ -79,7 +80,7 @@ export function ReviewModal({
     setForced(new Set());
     setDrafts(new Map());
     setChoices(new Map(seeded.map((group) => [group.key, defaultChoice(group)])));
-  }, [open, query.data]);
+  }, [open, jobId, query.data]);
 
   const rememberDraft = useCallback((id: number, draft: CandidateDraft) => {
     setDrafts((current) => new Map(current).set(id, draft));

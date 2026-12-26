@@ -350,7 +350,12 @@ async def commit(
                     )
                 )
                 continue
-            warnings = [match for match in matches if not match.blocking]
+            batch_ids = {question.id for question in created}
+            warnings = [
+                match
+                for match in matches
+                if not match.blocking and match.question_id not in batch_ids
+            ]
             if warnings and not entry.force:
                 raise HTTPException(
                     status_code=422,
