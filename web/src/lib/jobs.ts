@@ -20,11 +20,11 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/** Requested total from `params.levels`, tolerant of a malformed payload. */
+/** Requested total from `params.groups`, tolerant of a malformed payload. */
 export function requestedTotal(params: unknown): number {
-  const levels = record(params)?.["levels"];
-  if (!Array.isArray(levels)) return 0;
-  return levels.reduce((sum, entry) => {
+  const groups = record(params)?.["groups"];
+  if (!Array.isArray(groups)) return 0;
+  return groups.reduce((sum, entry) => {
     const count = record(entry)?.["count"];
     return sum + (typeof count === "number" && count > 0 ? count : 0);
   }, 0);
