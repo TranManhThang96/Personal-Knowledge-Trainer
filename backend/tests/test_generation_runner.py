@@ -4,17 +4,13 @@ from sqlalchemy import select
 
 from app.generation_runner import GenerationRunner
 from app.models import GenerationCandidate, GenerationJob, Question
-from tests.fake_llm import FakeLlm, batch, flashcard
+from tests.fake_llm import FakeLlm, concept, concepts, flashcard_q
 
 
 async def _make_job(app, make_topic, make_source, make_job):
     topic = await make_topic("Tài chính")
     source = await make_source()
-    return await make_job(
-        source_id=source.id,
-        topic_id=topic.id,
-        params={"kind": "flashcard", "levels": [{"level": "easy", "count": 1}]},
-    )
+    return await make_job(source_id=source.id, topic_id=topic.id)
 
 
 def _runner(app, settings, llm):
@@ -27,12 +23,14 @@ def _runner(app, settings, llm):
     )
 
 
-async def test_runner_completes_a_job_without_creating_items(
+async def test_runner_completes_a_job_without_creating_questions(
     app, settings, make_topic, make_source, make_job
 ):
     job = await _make_job(app, make_topic, make_source, make_job)
     runner = _runner(
-        app, settings, FakeLlm([batch(flashcard("easy", "Lãi kép là gì?"))])
+        app,
+        settings,
+        FakeLlm([concepts(concept("Lãi kép", flashcard_q("Lãi kép là gì?")))]),
     )
 
     # Call run_once directly: starting the loop would race with this call for
@@ -44,12 +42,12 @@ async def test_runner_completes_a_job_without_creating_items(
         candidates = list(
             (await session.execute(select(GenerationCandidate))).scalars()
         )
-        items = list((await session.execute(select(Question))).scalars())
+        questions = list((await session.execute(select(Question))).scalars())
     assert stored is not None
     assert stored.status == "succeeded"
     assert stored.finished_at is not None
     assert len(candidates) == 1
-    assert items == []
+    assert questions == []
 
 
 async def test_an_empty_queue_does_no_work(app, settings):
@@ -62,7 +60,9 @@ async def test_the_loop_processes_a_queued_job(
 ):
     job = await _make_job(app, make_topic, make_source, make_job)
     runner = _runner(
-        app, settings, FakeLlm([batch(flashcard("easy", "Lãi kép là gì?"))])
+        app,
+        settings,
+        FakeLlm([concepts(concept("Lãi kép", flashcard_q("Lãi kép là gì?")))]),
     )
     assert await runner.start() is True
     try:

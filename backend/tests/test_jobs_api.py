@@ -6,10 +6,13 @@ async def _admin(client, make_user):
     assert (await login(client, "root", "admin-password")).status_code == 200
 
 
-def params(kind: str = "flashcard", **levels: int) -> dict:
+def params(**levels: int) -> dict:
+    """flashcard L1 theo từng level; `params(easy=2, hard=1)` là hai nhóm."""
     return {
-        "kind": kind,
-        "levels": [{"level": level, "count": count} for level, count in levels.items()],
+        "groups": [
+            {"format": "flashcard", "mastery_level": 1, "level": level, "count": count}
+            for level, count in levels.items()
+        ]
     }
 
 
@@ -32,9 +35,9 @@ async def test_creating_a_job_queues_it(client, make_user, make_topic, make_sour
     assert body["status"] == "queued"
     assert body["attempts"] == 0
     assert body["result"] is None
-    assert body["params"]["levels"] == [
-        {"level": "easy", "count": 2},
-        {"level": "hard", "count": 1},
+    assert body["params"]["groups"] == [
+        {"format": "flashcard", "mastery_level": 1, "level": "easy", "count": 2},
+        {"format": "flashcard", "mastery_level": 1, "level": "hard", "count": 1},
     ]
 
 
@@ -101,15 +104,16 @@ async def test_invalid_params_are_rejected_with_422(
     topic = await make_topic("Tài chính")
     source = await make_source()
 
+    group = {"format": "flashcard", "mastery_level": 1, "level": "easy", "count": 1}
     for bad in (
-        {"kind": "podcast", "levels": [{"level": "easy", "count": 1}]},
-        {"kind": "flashcard", "levels": []},
-        {"kind": "flashcard", "levels": [{"level": "easy", "count": 0}]},
-        {"kind": "flashcard", "levels": [{"level": "nope", "count": 1}]},
-        {
-            "kind": "flashcard",
-            "levels": [{"level": "easy", "count": 1}, {"level": "easy", "count": 2}],
-        },
+        {"groups": []},
+        {"groups": [{**group, "format": "question"}]},
+        {"groups": [{**group, "mastery_level": 5}]},
+        {"groups": [{**group, "count": 0}]},
+        {"groups": [{**group, "level": "nope"}]},
+        {"groups": [group, group]},
+        {"groups": [{**group, "count": 30}, {**group, "format": "mcq", "count": 21}]},
+        {"kind": "flashcard", "levels": [{"level": "easy", "count": 1}]},
     ):
         resp = await client.post(
             "/api/admin/jobs",

@@ -2,7 +2,6 @@
 
 import hashlib
 import logging
-from collections import defaultdict
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
@@ -17,7 +16,7 @@ from app.content import Format, Level, MasteryLevel, content_hash, parse_content
 from app.content import content_key as build_content_key
 from app.dedupe import find_matches
 from app.embeddings import EmbeddingError, Embeddings
-from app.llm import JsonLlm, generate_chunk
+from app.llm import GeneratedQuestion, JsonLlm, LlmError, generate_chunk
 from app.models import GenerationCandidate, GenerationJob, Source, Topic
 from app.text import fold
 
@@ -92,33 +91,52 @@ def split_groups(
     return plan
 
 
+async def _stored_concepts(
+    session: AsyncSession, job_id: int
+) -> dict[str, tuple[str, str]]:
+    """Title/summary đã lưu theo `concept_key`; job bị reclaim giữ nguyên bản đã có."""
+    rows = await session.execute(
+        select(
+            GenerationCandidate.concept_key,
+            GenerationCandidate.concept_title,
+            GenerationCandidate.concept_summary,
+        )
+        .where(GenerationCandidate.job_id == job_id)
+        .order_by(GenerationCandidate.id)
+    )
+    drafts: dict[str, tuple[str, str]] = {}
+    for key, title, summary in rows:
+        drafts.setdefault(key, (title, summary))
+    return drafts
+
+
 async def _insert_candidate(
     session: AsyncSession,
     *,
     job_id: int,
-    kind: str,
-    level: str,
-    content: dict[str, object],
+    draft: tuple[str, str],
+    key: str,
+    question: GeneratedQuestion,
 ) -> bool:
     """Chèn một candidate, bỏ qua nếu job đã có đúng nội dung đó.
 
     Trùng được xử lý ở tầng DB nên một job bị reclaim giữa đường chạy lại chunk
     đầu vẫn không nhân đôi candidate.
     """
-    format_ = legacy_format(kind, content)
-    parsed = parse_content(format_, content)
-    stored = parsed.model_dump()
-    if kind == "question":
-        stored["type"] = content.get("type", "mcq")
+    parsed = parse_content(question.format, question.content)
     statement = (
         pg_insert(GenerationCandidate)
         .values(
             job_id=job_id,
-            level=level,
-            kind=kind,
-            content=stored,
-            content_key=build_content_key(format_, parsed),
-            content_hash=content_hash(format_, parsed),
+            format=question.format,
+            mastery_level=question.mastery_level,
+            level=question.level,
+            concept_title=draft[0][:200],
+            concept_summary=draft[1],
+            concept_key=key,
+            content=parsed.model_dump(),
+            content_key=build_content_key(question.format, parsed),
+            content_hash=content_hash(question.format, parsed),
         )
         .on_conflict_do_nothing(index_elements=["job_id", "content_hash"])
         .returning(GenerationCandidate.id)
@@ -158,10 +176,9 @@ async def annotate_candidates(
             log.warning("Bỏ qua so khớp ngữ nghĩa: %s", exc)
 
     for candidate in candidates:
-        format_ = legacy_format(candidate.kind, candidate.content)
         matches = await find_matches(
             session,
-            format=format_,
+            format=candidate.format,
             topic_id=job.topic_id,
             key=candidate.content_key,
             content_hash_value=candidate.content_hash,
@@ -187,8 +204,9 @@ async def run_job(
 ) -> dict[str, int]:
     """Chạy một job đã claim; trả về tiến độ cuối cùng.
 
-    Mỗi chunk commit riêng cùng `result`/`heartbeat_at`. Không có item nào được
-    tạo ở đây: admin phải commit candidate qua API duyệt.
+    Mỗi chunk commit riêng cùng `result`/`heartbeat_at`. Không có câu hỏi nào được
+    tạo ở đây: admin phải commit candidate qua API duyệt. Một chunk sai schema hai
+    lần làm job thất bại, nhưng candidate của các chunk trước được giữ và gắn điểm trùng.
     """
     try:
         params = JobParams.model_validate(job.params)
@@ -203,37 +221,43 @@ async def run_job(
         raise GenerationError("Nguồn không có văn bản để sinh nội dung")
 
     chunks = chunk_text(source.text, chunk_chars)
-    plan = plan_chunks(params.counts(), len(chunks))
+    plan = split_groups(params.groups, len(chunks))
+    drafts = await _stored_concepts(session, job.id)
     generated = 0
     duplicate_in_job = 0
-    for chunk, counts in zip(chunks, plan, strict=True):
-        if not counts:
-            continue
-        produced = await generate_chunk(
-            llm,
-            kind=params.kind,
-            topic_name=topic.name,
-            chunk=chunk,
-            counts=counts,
-        )
-        for entry in produced:
-            if await _insert_candidate(
-                session,
-                job_id=job.id,
-                kind=params.kind,
-                level=entry["level"],
-                content=entry["content"],
-            ):
-                generated += 1
-            else:
-                duplicate_in_job += 1
-        job.result = {
-            "generated": generated,
-            "duplicate_in_job": duplicate_in_job,
-            "chunks_failed": 0,
-        }
-        job.heartbeat_at = now()
-        await session.commit()
+    try:
+        for chunk, groups in zip(chunks, plan, strict=True):
+            if not groups:
+                continue
+            produced = await generate_chunk(
+                llm, topic_name=topic.name, chunk=chunk, groups=groups
+            )
+            for entry in produced:
+                key = concept_key(entry.title)
+                draft = drafts.setdefault(key, (entry.title, entry.summary))
+                for question in entry.questions:
+                    if await _insert_candidate(
+                        session, job_id=job.id, draft=draft, key=key, question=question
+                    ):
+                        generated += 1
+                    else:
+                        duplicate_in_job += 1
+            job.result = {
+                "generated": generated,
+                "duplicate_in_job": duplicate_in_job,
+                "chunks_failed": 0,
+            }
+            job.heartbeat_at = now()
+            await session.commit()
+    except LlmError as exc:
+        # The failing call happens before this chunk inserts anything and every
+        # earlier chunk is already committed, so there is nothing to roll back
+        # (a rollback would also expire `job` and break the lazy load below).
+        if settings is not None:
+            await annotate_candidates(
+                session, job, embedder=embedder, settings=settings
+            )
+        raise GenerationError(str(exc)) from exc
 
     if settings is not None:
         await annotate_candidates(session, job, embedder=embedder, settings=settings)
