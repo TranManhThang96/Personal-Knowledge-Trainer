@@ -1,29 +1,46 @@
 # Pipeline nội dung AI
 
-Nguồn: spec mục 4–5. Code: `backend/app/extract.py`, `chunking.py`, `llm.py`,
-`embeddings.py`, `dedupe.py`, `generation.py`, `jobs.py`, `generation_runner.py`.
+Nguồn: spec mục 9.1–9.2. Code: `backend/app/extract.py`, `chunking.py`, `llm.py`,
+`embeddings.py`, `dedupe.py`, `generation.py`, `jobs.py`, `generation_runner.py`,
+`admin/candidates.py`.
 
 ## Luồng
 
 1. Admin tạo nguồn: dán văn bản, tải PDF hoặc nhập URL. `api` trích văn bản ngay trong
    request và trả `preview` 500 ký tự.
-2. Admin tạo job: chọn nguồn, chủ đề, loại nội dung (`flashcard`/`vocab`/`question`) và số
-   câu theo từng level. `api` ghi `generation_jobs` rồi trả ngay. Bước 3 giữ nguyên tham số
-   `kind`; bước 4 đổi sang nhóm `{format, mastery_level, level, count}`.
+2. Admin tạo job: chọn nguồn, chủ đề và **bảng nhóm** `{format, mastery_level, level, count}`
+   (preset "bộ đầy đủ" điền sẵn). `api` ghi `generation_jobs` rồi trả ngay.
+   **Paste & Generate** (trang Nguồn & sinh) gộp hai bước: dán văn bản → `POST
+   /api/admin/sources/text` → `POST /api/admin/jobs` với preset → mở màn duyệt khi job xong.
 3. Runner **trong process `api`** claim job, chia văn bản thành chunk, gọi LLM tuần tự và ghi
-   `generation_candidates` (bước 3 vẫn lưu `kind`; candidate `question` giữ `content.type`
-   để bước 4 chuyển sang từng format). Không có câu hỏi nào được tạo ở bước này.
-4. Runner gắn embedding và điểm trùng cho candidate theo `format = legacy_format(kind,
-   content)`, rồi đánh job `succeeded`.
-5. Admin poll job; khi xong, mở modal duyệt: sửa, xoá, chọn từng câu.
-6. `POST /api/admin/jobs/{id}/commit` mới ghi `questions` và `concepts` (mặc định `draft`,
-   tuỳ chọn `published`). Bước 3 tạm thời tạo một concept riêng cho từng candidate
-   (`title = question_title(format, content)`, `summary = ""`), `format = legacy_format(...)`,
-   `mastery_level = default_mastery(format)`; admin gộp các concept mảnh sau. Bước 4 thay
-   bằng concept nhóm thật.
+   `generation_candidates` (mỗi câu một dòng, kèm concept nháp). Không có question nào được
+   tạo ở bước này.
+4. Runner gắn embedding và điểm trùng cho candidate, rồi đánh job `succeeded`.
+5. Admin poll job; khi xong, mở modal duyệt: candidate nhóm theo `concept_key`; sửa tên và
+   tóm tắt concept, chọn concept có sẵn hoặc tạo mới, sửa/bỏ từng câu, chọn/bỏ hàng loạt.
+6. `POST /api/admin/jobs/{id}/commit` mới ghi `concepts` và `questions` (mặc định `draft`,
+   tuỳ chọn `published`).
 
 Không có tiến trình nền riêng. Một instance `api` giữ advisory lock và chạy runner; instance
 khác vẫn phục vụ request.
+
+### Tham số job
+
+```json
+{"groups": [{"format": "flashcard", "mastery_level": 1, "level": "easy", "count": 5}]}
+```
+
+| Quy tắc | Giá trị |
+|---|---|
+| `format` | `flashcard`, `vocab`, `mcq`, `true_false`, `short_answer`, `scenario` |
+| `mastery_level` | 1..4 |
+| `level` | `easy`, `medium`, `hard`, `expert` |
+| `count` | 1..50 mỗi nhóm; tổng ≤ 50 và ≤ `QUIZZ_MAX_JOB_ITEMS` |
+| Trùng | không được lặp bộ ba `(format, mastery_level, level)` |
+
+Preset "bộ đầy đủ": 5 `flashcard` L1 `easy`, 5 `mcq` L2 `medium`, 3 `short_answer` L3
+`medium`, 2 `scenario` L4 `hard`. Job cũ `{kind, levels}` được migration `0012` dịch sang
+`groups` (flashcard → flashcard L1, vocab → vocab L1, question → mcq L2, giữ số lượng từng level).
 
 ## Trích văn bản
 
@@ -46,21 +63,28 @@ Byte NUL bị bỏ vì PostgreSQL không nhận `\x00` trong cột `text`.
 
 ## Prompt và schema
 
-Một lần gọi cho mỗi chunk. Prompt nêu chủ đề, loại nội dung, số item từng level, thang level
-và schema `content`; văn bản nguồn nằm giữa `<<<` và `>>>`. Client ép
-`response_format={"type": "json_object"}`; nếu gateway trả 400 vì không hỗ trợ, thử lại một
-lần không kèm tham số rồi dựa vào prompt + validate + retry.
+Một lần gọi cho mỗi chunk. Prompt nêu chủ đề, danh sách nhóm (`format, mastery_level, level:
+tối đa N câu`), thang level/mastery và schema `content` **chỉ của các format được yêu cầu**;
+văn bản nguồn nằm giữa `<<<` và `>>>`. Client ép `response_format={"type": "json_object"}`;
+nếu gateway trả 400 vì không hỗ trợ, thử lại một lần không kèm tham số rồi dựa vào prompt +
+validate + retry.
 
 Đầu ra:
 
 ```json
-{"items": [{"level": "easy|medium|hard|expert", "content": {"...": "..."}}]}
+{"concepts": [{"title": "...", "summary": "...",
+  "questions": [{"format": "mcq", "mastery_level": 2, "level": "medium", "content": {"...": "..."}}]}]}
 ```
 
-`content` validate bằng pydantic theo format suy ra từ `kind` (`legacy_format`): `flashcard`,
-`vocab`, hoặc `mcq`/`true_false` theo `content.type` của `question`. Candidate `question` lưu
-lại `content.type` để bước 4 biết format; các câu không phải `question` không có `type`.
-Câu vượt số lượng bị bỏ; sai schema retry một lần, sai nữa thì job `failed` với lý do.
+- `content` validate bằng `parse_content(format, raw)`; câu vượt `count` của nhóm bị bỏ, concept
+  mất hết câu thì bỏ; bộ ba `(format, mastery_level, level)` không được yêu cầu, sai schema hay
+  `title` rỗng/quá 200 ký tự là lỗi.
+- Lỗi thì retry một lần kèm lý do; sai nữa thì job `failed` với lý do đó, candidate của các
+  chunk trước giữ nguyên (đã gắn điểm trùng).
+- Chia chunk: mỗi nhóm chia `count` cho các chunk theo floor + phần dư dồn cho chunk đầu; nhóm
+  có phần chia 0 bị bỏ khỏi chunk đó (5 câu qua 3 chunk → 2, 2, 1).
+- Concept giữa các chunk gom theo `concept_key = sha256(fold(title))`; title/summary của lần
+  xuất hiện đầu thắng, kể cả khi job bị reclaim và chạy lại.
 
 ## Chống trùng
 
@@ -68,7 +92,7 @@ Ba lớp, chạy khi sinh candidate và chạy lại lúc commit:
 
 | Lớp | Cách | Hành vi |
 |---|---|---|
-| Hash chính xác | `(topic_id, content_hash)` | Trùng trong cùng topic: chặn; khác chủ đề cảnh báo |
+| Hash chính xác | `(topic_id, content_hash)` | Trùng trong cùng topic: chặn |
 | Cosine embedding | `questions.embedding <=> candidate.embedding`, cùng `format` | ≥ 0.97 cùng topic: chặn; ≥ 0.92: cảnh báo, cần `force` |
 | Trigram | `similarity(questions.content_key, candidate.content_key)`, cùng `format` | Fallback khi không có embedding; ≥ 0.85 cảnh báo |
 
@@ -76,9 +100,9 @@ Ba lớp, chạy khi sinh candidate và chạy lại lúc commit:
 - Câu `archived` vẫn tham gia so khớp.
 - Lỗi gateway embeddings không làm job thất bại: candidate không có vector và dùng trigram.
 - `QUIZZ_EMBEDDING_MODEL` rỗng = tắt so khớp ngữ nghĩa.
-- `content_key` là `fold()` của: flashcard → `front`; vocab → `word` + `part_of_speech`; mcq,
-  true_false, short_answer → `prompt`; scenario → `situation` + `prompt` (NFC, casefold, gộp
-  khoảng trắng). `content_hash = sha256(f"{format}\\n{content_key}")`.
+- `content_key` theo format: `flashcard` → fold(front); `vocab` → fold(word)+POS; `mcq`/
+  `true_false`/`short_answer` → fold(prompt); `scenario` → fold(situation)+fold(prompt). Cùng câu
+  chữ ở format khác không bị coi là trùng.
 
 ## Hạ tầng extension
 
@@ -125,21 +149,30 @@ Dev/test: `make db-extensions`. Production: chạy `deploy/extensions.sql` bằn
 
 ## Commit
 
-- Chỉ nhận job `succeeded`.
-- Body bước 3 vẫn là `items[]`; mỗi candidate có thể kèm `content`/`level` đã sửa và `force`.
-- Với mỗi candidate được lưu, commit tạo một `Concept` (`title = question_title(format,
-  content)`, `summary = ""`) và một `Question` (`format = legacy_format(kind, content)`,
-  `mastery_level = default_mastery(format)`, `source_id` là nguồn của job) trong một
-  transaction. `content` lưu vào câu đã bỏ `type` với câu trắc nghiệm.
-- `CommitOut` trả `{saved, skipped, items: list[QuestionOut]}`; `SkippedOut` có
-  `question_id` khi trùng trong chủ đề. Trùng hash bị bỏ, không để lại concept rỗng.
-- Candidate đã `saved` bị bỏ qua, candidate `discarded` được báo `missing`, nên commit lại
-  không nhân đôi.
-- `publish=true` tạo câu `published`; mặc định `draft`.
+`POST /api/admin/jobs/{id}/commit`:
+
+```json
+{"publish": false,
+ "concepts": [{"concept": {"id": 12} , "questions": [{"candidate_id": 1, "include": true, "force": false}]},
+              {"concept": {"title": "Lãi kép", "summary": "..."}, "questions": [{"candidate_id": 2, "include": true,
+               "format": "short_answer", "mastery_level": 3, "level": "medium", "content": {"...": "..."}}]}]}
+```
+
+- Chỉ nhận job `succeeded` (409 nếu chưa); concept có sẵn phải thuộc chủ đề của job (422).
+- Validate lại content theo format; chấm trùng lại lúc commit: trùng chính xác tự vào
+  `skipped` (`reason: duplicate`, `question_id`), cảnh báo tương tự cần `force` (422 kèm
+  `candidate_id` và `matches`).
+- Một transaction: concept mới chỉ được tạo khi có ít nhất một câu thực sự được lưu; `questions`
+  chèn `ON CONFLICT DO NOTHING`; candidate thành `saved` + `question_id` (hoặc `discarded`).
+  Một câu sai làm cả commit rollback.
+- Candidate đã `saved` bị bỏ qua, nên gọi lại không nhân đôi và không tạo concept rỗng.
+- `publish=true` chỉ áp cho câu vừa commit; không có đường tự publish.
+- Trả `{saved, skipped, questions, concepts_created}`.
 
 ## Chạy lại và lỗi
 
 - LLM lỗi mạng/SDK: job `failed`, admin tạo job mới.
 - Chunk sai schema: retry một lần kèm lỗi; vẫn sai thì job `failed`, candidate của các chunk
-  trước vẫn còn trong DB để xem.
+  trước vẫn còn trong DB để duyệt.
 - Embeddings lỗi: log warning, candidate dùng trigram.
+- Job `queued`/`running` lúc upgrade `0012` chạy lại với `params` đã dịch sang `groups`.

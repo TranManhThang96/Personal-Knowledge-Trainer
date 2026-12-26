@@ -41,3 +41,4 @@ Thư mục nào chưa có thì tạo khi có tài liệu đầu tiên.
 - [Plan 8: bước 1, SM-2 → FSRS](plans/2026-12-23-fsrs-scheduler.md)
 - [Plan 9: bước 2, Confidence + Blind Spots](plans/2026-12-23-confidence-blind-spots.md)
 - [Plan 10: bước 3, concept-centric và câu mở tự chấm](plans/2026-12-23-concept-centric.md)
+- [Plan: bước 4, AI sinh theo concept + Paste & Generate](plans/2026-12-23-ai-concept-pipeline.md)

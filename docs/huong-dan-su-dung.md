@@ -113,15 +113,18 @@ Chủ đề  →  Nguồn  →  Job sinh  →  Duyệt nháp  →  Câu hỏi / 
 1. **Chủ đề** (`/admin/topics`) — tạo chủ đề phẳng một cấp (ví dụ "Tiếng Anh", "Đầu tư").
    Chỉ xoá được chủ đề không còn khái niệm nào (mỗi câu tạo khái niệm nên chủ đề có câu sẽ bị
    chặn với thông báo còn khái niệm).
-2. **Nguồn & sinh** (`/admin/sources`) — dán văn bản, nhập URL hoặc tải PDF (tối đa 20 MB,
-   cần text layer, không OCR). Tạo nguồn xong thì tạo **job**: chọn nguồn, chủ đề, loại nội
-   dung, số câu theo từng level (tối đa 50 câu/job). Job chạy ngay trong `api`; giao diện
-   poll trạng thái. Xong job thì modal duyệt tự mở, kèm cảnh báo câu trùng.
-3. **Duyệt kết quả** — trong modal, sửa câu hỏi, lựa chọn, đáp án, giải thích; xoá câu không
-   dùng; chọn những câu muốn giữ rồi **Lưu**. Kết quả mặc định là `draft`; tick "Xuất bản
-   ngay" nếu chắc chắn. Ở bước 3, mỗi candidate được lưu thành một câu hỏi kèm một khái niệm
-   riêng (tiêu đề lấy từ câu); sau đó gộp các khái niệm mảnh ở `/admin/concepts`. Các câu mới
-   vẫn duyệt lại ở `/admin/drafts` nếu để `draft`.
+2. **Nguồn & sinh** (`/admin/sources`) — hai cách:
+   - **Paste & Generate**: dán văn bản, chọn chủ đề (nhớ chủ đề lần trước), bấm **Dán & sinh**.
+     Job dùng bộ đầy đủ (5 flashcard, 5 trắc nghiệm, 3 trả lời ngắn, 2 tình huống) và màn duyệt
+     tự mở khi job xong.
+   - **Từ nguồn có sẵn**: dán văn bản, nhập URL hoặc tải PDF (tối đa 20 MB, cần text layer,
+     không OCR), bấm **Sinh** ở nguồn, chọn chủ đề rồi điền **bảng nhóm** (dạng câu × mức làm
+     chủ × độ khó × số câu; tối đa 50 câu/job; nút **Bộ đầy đủ** điền sẵn).
+   Job chạy ngay trong `api`; giao diện poll trạng thái.
+3. **Duyệt kết quả** — modal nhóm câu theo **concept**: sửa tên/tóm tắt concept, chọn concept có
+   sẵn trong chủ đề hoặc tạo mới, sửa từng câu bằng form theo dạng, bỏ câu không dùng, chọn/bỏ
+   cả concept hoặc tất cả, rồi **Lưu**. Kết quả mặc định là `draft`; tick "Xuất bản ngay" nếu
+   chắc chắn. Câu trùng câu đã có bị đánh dấu và bỏ chọn sẵn.
 4. **Câu hỏi** (`/admin/questions`) — tra câu theo trạng thái/chủ đề/khái niệm/định
    dạng/mức làm chủ/level; tạo và sửa tay cả 6 định dạng bằng form (hoặc tab JSON), chọn khái
    niệm có sẵn hay tạo mới (tên + tóm tắt), chọn `mastery_level` 1–4, kiểm trùng theo định
