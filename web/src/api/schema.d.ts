@@ -964,20 +964,30 @@ export interface components {
         CandidateOut: {
             /** Blocking */
             blocking: boolean;
+            /** Concept Key */
+            concept_key: string;
+            /** Concept Summary */
+            concept_summary: string;
+            /** Concept Title */
+            concept_title: string;
             /** Content */
             content: {
                 [key: string]: unknown;
             };
             /** Content Hash */
             content_hash: string;
+            /** Format */
+            format: string;
             /** Id */
             id: number;
             /** Job Id */
             job_id: number;
-            /** Kind */
-            kind: string;
             /** Level */
             level: string;
+            /** Mastery Level */
+            mastery_level: number;
+            /** Question Id */
+            question_id: number | null;
             /** Similar */
             similar: components["schemas"]["SimilarOut"][];
             /** Similarity */
@@ -993,19 +1003,38 @@ export interface components {
             } | null;
             /** Level */
             level?: ("easy" | "medium" | "hard" | "expert") | null;
+            /** Mastery Level */
+            mastery_level?: (1 | 2 | 3 | 4) | null;
+        };
+        /** CommitConcept */
+        CommitConcept: {
+            concept: components["schemas"]["ConceptRef"];
+            /** Questions */
+            questions: components["schemas"]["CommitQuestion"][];
         };
         /** CommitIn */
         CommitIn: {
-            /** Items */
-            items: components["schemas"]["CommitItem"][];
+            /** Concepts */
+            concepts: components["schemas"]["CommitConcept"][];
             /**
              * Publish
              * @default false
              */
             publish: boolean;
         };
-        /** CommitItem */
-        CommitItem: {
+        /** CommitOut */
+        CommitOut: {
+            /** Concepts Created */
+            concepts_created: number;
+            /** Questions */
+            questions: components["schemas"]["CommittedQuestionOut"][];
+            /** Saved */
+            saved: number;
+            /** Skipped */
+            skipped: components["schemas"]["SkippedOut"][];
+        };
+        /** CommitQuestion */
+        CommitQuestion: {
             /** Candidate Id */
             candidate_id: number;
             /** Content */
@@ -1017,6 +1046,8 @@ export interface components {
              * @default false
              */
             force: boolean;
+            /** Format */
+            format?: ("flashcard" | "vocab" | "mcq" | "true_false" | "short_answer" | "scenario") | null;
             /**
              * Include
              * @default true
@@ -1024,15 +1055,43 @@ export interface components {
             include: boolean;
             /** Level */
             level?: ("easy" | "medium" | "hard" | "expert") | null;
+            /** Mastery Level */
+            mastery_level?: (1 | 2 | 3 | 4) | null;
         };
-        /** CommitOut */
-        CommitOut: {
-            /** Items */
-            items: components["schemas"]["QuestionOut"][];
-            /** Saved */
-            saved: number;
-            /** Skipped */
-            skipped: components["schemas"]["SkippedOut"][];
+        /** CommittedQuestionOut */
+        CommittedQuestionOut: {
+            /** Concept Id */
+            concept_id: number;
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            };
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Format */
+            format: string;
+            /** Id */
+            id: number;
+            /** Level */
+            level: string;
+            /** Mastery Level */
+            mastery_level: number;
+            /** Source Id */
+            source_id: number | null;
+            /** Status */
+            status: string;
+            /** Topic Id */
+            topic_id: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** ConceptDraft */
         ConceptDraft: {
@@ -1085,6 +1144,21 @@ export interface components {
         ConceptPatch: {
             /** Summary */
             summary?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * ConceptRef
+         * @description Concept có sẵn (`id`) hoặc concept mới (`title` + `summary`).
+         */
+        ConceptRef: {
+            /** Id */
+            id?: number | null;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
             /** Title */
             title?: string | null;
         };
@@ -1165,6 +1239,29 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /**
+         * GenerationGroup
+         * @description Một dòng của bảng nhóm: sinh `count` câu `format` ở mức `mastery_level`.
+         */
+        GenerationGroup: {
+            /** Count */
+            count: number;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "flashcard" | "vocab" | "mcq" | "true_false" | "short_answer" | "scenario";
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "easy" | "medium" | "hard" | "expert";
+            /**
+             * Mastery Level
+             * @enum {integer}
+             */
+            mastery_level: 1 | 2 | 3 | 4;
+        };
         /** GradeIn */
         GradeIn: {
             /**
@@ -1232,10 +1329,8 @@ export interface components {
          * @description Tham số job, dùng chung cho API và dịch vụ sinh nội dung.
          */
         JobParams: {
-            /** Kind */
-            kind: string;
-            /** Levels */
-            levels: components["schemas"]["LevelCount"][];
+            /** Groups */
+            groups: components["schemas"]["GenerationGroup"][];
         };
         /** KnowledgeOut */
         KnowledgeOut: {
@@ -1245,16 +1340,6 @@ export interface components {
             topics: components["schemas"]["TopicInsightOut"][];
             /** Window Days */
             window_days: number;
-        };
-        /** LevelCount */
-        LevelCount: {
-            /** Count */
-            count: number;
-            /**
-             * Level
-             * @enum {string}
-             */
-            level: "easy" | "medium" | "hard" | "expert";
         };
         /** LineOut */
         LineOut: {

@@ -190,13 +190,13 @@ def _parse_question(
     fmt = entry.get("format")
     mastery = entry.get("mastery_level")
     level = entry.get("level")
-    typed = (
-        isinstance(fmt, str)
-        and isinstance(level, str)
-        and isinstance(mastery, int)
-        and not isinstance(mastery, bool)
-    )
-    if not typed or (fmt, mastery, level) not in limits:
+    if (
+        not isinstance(fmt, str)
+        or not isinstance(level, str)
+        or not isinstance(mastery, int)
+        or isinstance(mastery, bool)
+        or (fmt, mastery, level) not in limits
+    ):
         raise ValueError(
             f"{where} có (format, mastery_level, level) = "
             f"({fmt!r}, {mastery!r}, {level!r}) không có trong yêu cầu"
