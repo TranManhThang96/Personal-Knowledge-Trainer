@@ -1,7 +1,9 @@
-"""Sinh candidate từ một nguồn: gọi LLM theo chunk, chưa ghi vào `items`."""
+"""Sinh candidate từ một nguồn: gọi LLM theo chunk, chưa ghi vào `questions`."""
 
+import hashlib
 import logging
-from collections.abc import Callable
+from collections import defaultdict
+from collections.abc import Callable, Sequence
 from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
@@ -9,49 +11,85 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.chunking import chunk_text, plan_chunks
+from app.chunking import chunk_text, distribute
 from app.config import Settings
-from app.content import Level, content_hash, legacy_format, parse_content
+from app.content import Format, Level, MasteryLevel, content_hash, parse_content
 from app.content import content_key as build_content_key
 from app.dedupe import find_matches
 from app.embeddings import EmbeddingError, Embeddings
 from app.llm import JsonLlm, generate_chunk
 from app.models import GenerationCandidate, GenerationJob, Source, Topic
+from app.text import fold
 
 Clock = Callable[[], datetime]
 log = logging.getLogger(__name__)
+
+MAX_JOB_QUESTIONS = 50
 
 
 class GenerationError(RuntimeError):
     """Job không chạy được: tham số sai, nguồn/chủ đề biến mất hoặc LLM lỗi."""
 
 
-class LevelCount(BaseModel):
+class GenerationGroup(BaseModel):
+    """Một dòng của bảng nhóm: sinh `count` câu `format` ở mức `mastery_level`."""
+
+    format: Format
+    mastery_level: MasteryLevel
     level: Level
-    count: int = Field(ge=1, le=50)
+    count: int = Field(ge=1, le=MAX_JOB_QUESTIONS)
+
+    @property
+    def triple(self) -> tuple[str, int, str]:
+        return (self.format, self.mastery_level, self.level)
 
 
 class JobParams(BaseModel):
     """Tham số job, dùng chung cho API và dịch vụ sinh nội dung."""
 
-    kind: str
-    levels: list[LevelCount] = Field(min_length=1)
+    groups: list[GenerationGroup] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def _levels_are_unique(self) -> "JobParams":
-        levels = [entry.level for entry in self.levels]
-        if len(set(levels)) != len(levels):
-            raise ValueError("levels must not repeat")
-        if self.kind not in ("flashcard", "vocab", "question"):
-            raise ValueError("kind must be flashcard, vocab or question")
+    def _groups_are_consistent(self) -> "JobParams":
+        triples = [group.triple for group in self.groups]
+        if len(set(triples)) != len(triples):
+            raise ValueError("groups must not repeat (format, mastery_level, level)")
+        if self.total > MAX_JOB_QUESTIONS:
+            raise ValueError(f"total count must be at most {MAX_JOB_QUESTIONS}")
         return self
 
     @property
     def total(self) -> int:
-        return sum(entry.count for entry in self.levels)
+        return sum(group.count for group in self.groups)
 
-    def counts(self) -> dict[str, int]:
-        return {entry.level: entry.count for entry in self.levels}
+
+# Preset "bộ đầy đủ" của nút Paste & Generate (spec mục 9.1).
+FULL_SET_PRESET: list[GenerationGroup] = [
+    GenerationGroup(format="flashcard", mastery_level=1, level="easy", count=5),
+    GenerationGroup(format="mcq", mastery_level=2, level="medium", count=5),
+    GenerationGroup(format="short_answer", mastery_level=3, level="medium", count=3),
+    GenerationGroup(format="scenario", mastery_level=4, level="hard", count=2),
+]
+
+
+def concept_key(title: str) -> str:
+    """Khoá gom concept trùng giữa các chunk: sha256 của title đã `fold`."""
+    return hashlib.sha256(fold(title).encode()).hexdigest()
+
+
+def split_groups(
+    groups: Sequence[GenerationGroup], chunks: int
+) -> list[list[GenerationGroup]]:
+    """Chia số câu của từng nhóm cho `chunks` chunk (floor + dư dồn cho chunk đầu).
+
+    Nhóm có phần chia 0 ở một chunk thì bị bỏ khỏi chunk đó; thứ tự nhóm giữ nguyên.
+    """
+    plan: list[list[GenerationGroup]] = [[] for _ in range(chunks)]
+    for group in groups:
+        for index, share in enumerate(distribute(group.count, chunks)):
+            if share:
+                plan[index].append(group.model_copy(update={"count": share}))
+    return plan
 
 
 async def _insert_candidate(

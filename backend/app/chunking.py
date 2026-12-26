@@ -1,4 +1,4 @@
-"""Chia văn bản nguồn thành chunk và rải số item theo level."""
+"""Chia văn bản nguồn thành chunk và chia đều số lượng."""
 
 import re
 
@@ -60,13 +60,3 @@ def distribute(total: int, parts: int) -> list[int]:
         raise ValueError("total must not be negative")
     base, extra = divmod(total, parts)
     return [base + (1 if index < extra else 0) for index in range(parts)]
-
-
-def plan_chunks(counts: dict[str, int], n_chunks: int) -> list[dict[str, int]]:
-    """Số item mỗi level cho từng chunk; chunk không có item nào thì bỏ trống."""
-    plan: list[dict[str, int]] = [{} for _ in range(n_chunks)]
-    for level, total in counts.items():
-        for index, share in enumerate(distribute(total, n_chunks)):
-            if share:
-                plan[index][level] = share
-    return plan
