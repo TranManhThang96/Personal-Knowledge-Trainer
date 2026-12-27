@@ -34,6 +34,7 @@ from app.models import (
 )
 from app.text import slugify
 from app.users import create_user
+from tests.fake_llm import UnavailableLlm
 
 TEST_DB_URL = os.environ.get("QUIZZ_TEST_DATABASE_URL", "")
 if not TEST_DB_URL:
@@ -117,6 +118,8 @@ async def app(settings: Settings, clean_db: None) -> AsyncIterator[FastAPI]:
     from app.main import create_app
 
     application = create_app(settings)
+    # Mặc định không có gateway: test nào cần AI thì tự gán app.state.grader.
+    application.state.grader = UnavailableLlm()
     yield application
     await application.state.engine.dispose()
 

@@ -27,6 +27,7 @@ services:
       QUIZZ_LLM_BASE_URL: ${QUIZZ_LLM_BASE_URL:?set QUIZZ_LLM_BASE_URL in deploy/.env}
       QUIZZ_LLM_API_KEY: ${QUIZZ_LLM_API_KEY:?set QUIZZ_LLM_API_KEY in deploy/.env}
       QUIZZ_LLM_MODEL: ${QUIZZ_LLM_MODEL:?set QUIZZ_LLM_MODEL in deploy/.env}
+      QUIZZ_GRADING_TIMEOUT_SECONDS: ${QUIZZ_GRADING_TIMEOUT_SECONDS:-20}
       QUIZZ_EMBEDDING_MODEL: ${QUIZZ_EMBEDDING_MODEL:-}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:?read the shared-net gateway, see deploy/.env.example}
     ports:

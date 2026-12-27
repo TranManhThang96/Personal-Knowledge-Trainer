@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4o-mini"
     llm_chunk_chars: int = Field(default=8000, ge=500)
     llm_timeout_seconds: float = Field(default=120.0, gt=0)
+    # Tổng thời gian chấm một câu tự luận (gọi lần đầu + retry). Hết giờ thì trả
+    # evaluation=null để người học tự chấm; đây là giới hạn thật, không phải 120s.
+    grading_timeout_seconds: float = Field(default=20.0, gt=0)
     max_source_chars: int = Field(default=200_000, ge=1000)
     max_pdf_bytes: int = Field(default=20 * 1024 * 1024, ge=1024)
     max_url_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)

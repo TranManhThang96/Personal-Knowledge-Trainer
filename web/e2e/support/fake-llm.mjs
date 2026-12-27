@@ -42,6 +42,23 @@ function contentFor(format, label) {
   }
 }
 
+// Prompt chấm bài từ backend/app/grading.py: system chứa "giám khảo chấm câu", user có
+// JSON {"criteria": [...], "answer": "..."} trong code fence.
+function gradingReply(messages) {
+  const user = messages.find((message) => message.role === "user")?.content ?? "";
+  const block = /```json\n([\s\S]*?)\n```/.exec(user)?.[1];
+  const payload = block ? JSON.parse(block) : { criteria: [], answer: "" };
+  const SCORES = { accuracy: 8, understanding: 7, explanation: 6, tradeoffs: 6, completeness: 5 };
+  return {
+    criteria: payload.criteria.map((name) => ({
+      name,
+      score: SCORES[name] ?? 6,
+      rationale: `Lý do cho ${name}`,
+    })),
+    feedback: "Thiếu ý chính.",
+  };
+}
+
 export function buildReply(prompt) {
   const tag = /E2E-[a-z0-9]+/.exec(prompt)?.[0] ?? "E2E-none";
   const concepts = [
@@ -70,23 +87,34 @@ const server = createServer((request, response) => {
   request.on("data", (chunk) => (raw += chunk));
   request.on("end", () => {
     const { messages = [] } = JSON.parse(raw || "{}");
+    const respond = (content) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          id: "chatcmpl-fake",
+          object: "chat.completion",
+          created: 1,
+          model: "fake",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: { role: "assistant", content: JSON.stringify(content) },
+            },
+          ],
+        }),
+      );
+    };
+    const system = messages.find((message) => message.role === "system")?.content ?? "";
     const prompt = messages.find((message) => message.role === "user")?.content ?? "";
-    response.writeHead(200, { "content-type": "application/json" });
-    response.end(
-      JSON.stringify({
-        id: "chatcmpl-fake",
-        object: "chat.completion",
-        created: 1,
-        model: "fake",
-        choices: [
-          {
-            index: 0,
-            finish_reason: "stop",
-            message: { role: "assistant", content: JSON.stringify(buildReply(prompt)) },
-          },
-        ],
-      }),
-    );
+    const isGrading = system.includes("giám khảo chấm câu");
+    const content = isGrading ? gradingReply(messages) : buildReply(prompt);
+    // Câu trả lời chứa [[cham]] thì chậm 1.5s để e2e thấy trạng thái đang chấm.
+    if (isGrading && prompt.includes("[[cham]]")) {
+      setTimeout(() => respond(content), 1500);
+      return;
+    }
+    respond(content);
   });
 });
 

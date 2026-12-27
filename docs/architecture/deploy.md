@@ -45,6 +45,9 @@ Sao `deploy/.env.example` thành `deploy/.env` và điền. File này không đ�
 
 Các biến tinh chỉnh (không cần khai báo, có mặc định): `QUIZZ_LLM_CHUNK_CHARS` (8000), `QUIZZ_LLM_TIMEOUT_SECONDS` (120), `QUIZZ_MAX_SOURCE_CHARS` (200000), `QUIZZ_MAX_PDF_BYTES` (20971520), `QUIZZ_MAX_URL_BYTES` (5242880), `QUIZZ_URL_TIMEOUT_SECONDS` (15), `QUIZZ_URL_MAX_REDIRECTS` (3), `QUIZZ_MAX_JOB_ITEMS` (50), `QUIZZ_WORKER_POLL_SECONDS` (2), `QUIZZ_WORKER_HEARTBEAT_SECONDS` (30), `QUIZZ_WORKER_STALE_SECONDS` (300), `QUIZZ_WORKER_MAX_ATTEMPTS` (3). Compose chỉ truyền các biến được liệt kê trong `environment:` của từng service; muốn đổi một biến tinh chỉnh, thêm nó vào `environment:` của `api` (đừng dựa vào `deploy/.env` một mình). `PDF_TIMEOUT_SECONDS` (60) là hằng trong `app/extract.py`, không đọc từ env.
 
+`QUIZZ_GRADING_TIMEOUT_SECONDS` (20) là tổng thời gian chấm một câu tự luận; compose
+truyền sẵn biến này cho `api` với mặc định 20.
+
 ## `FORWARDED_ALLOW_IPS`
 
 Cổng của `api` chỉ publish ở `127.0.0.1`, nên kết nối từ nginx trên host đi vào container qua gateway của `shared-net` chứ không phải `127.0.0.1`. uvicorn chỉ đọc `X-Forwarded-For`/`X-Forwarded-Proto` từ peer nằm trong danh sách này. Để `*` sẽ cho phép container bất kỳ trên `shared-net` — gồm cả container của app khác — giả IP client, phá giới hạn đăng nhập theo IP. `docker-compose.yml` vì thế đặt `${FORWARDED_ALLOW_IPS:?...}`: không có giá trị thì Compose dừng, không lặng lẽ dùng `*`.

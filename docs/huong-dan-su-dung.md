@@ -72,10 +72,13 @@ Thanh dưới có 5 tab: **Hôm nay, Ôn, Đề, Từ vựng, Kiến thức**. T
 - **Trắc nghiệm / Đúng–Sai**: chọn một đáp án; server chấm ngay, trả đúng/sai và giải thích;
   bấm **Tiếp tục**. Đúng tính là "Được", sai tính là "Lại"; người học không tự chọn mức.
 - **Tự luận / Tình huống**: nhập câu trả lời vào ô **Câu trả lời của bạn** rồi bấm **Gửi câu
-  trả lời**. Xem **Đáp án tham chiếu**, **Ý chính** và (với tình huống) **Đánh đổi**, rồi tự
-  chấm một trong bốn mức. Chưa chấm thì không thể **Bỏ qua**/**Kết thúc** và trình duyệt sẽ
-  cảnh báo nếu rời trang. Câu tự luận chỉ có lịch FSRS sau khi bạn xác nhận mức; chưa xác nhận
-  thì câu không vào lịch. (AI gợi ý mức sẽ có ở bước 5; hiện tại bạn tự chấm.)
+  trả lời**. Server lưu câu trả lời trước rồi nhờ AI chấm theo tiêu chí (tối đa 20 giây): UI
+  hiện bảng điểm tiêu chí, tổng điểm, nhận xét và gợi ý mức (mức gợi ý được chọn sẵn, bấm
+  hoặc `Enter` để chốt, hoặc chọn mức khác). AI lỗi/hết giờ thì hiện "AI chưa chấm được câu
+  này" cùng **Đáp án tham chiếu**, **Ý chính** và (với tình huống) **Đánh đổi** để bạn tự chọn
+  mức. Chưa chấm thì không thể **Bỏ qua**/**Kết thúc** và trình duyệt sẽ cảnh báo nếu rời
+  trang. Câu tự luận chỉ có lịch FSRS sau khi bạn xác nhận mức; chưa xác nhận thì câu không
+  vào lịch.
 - **Bỏ qua** (`→`) chuyển câu mà không chấm; **Kết thúc** dừng sớm. Cả hai đều dẫn tới tóm tắt
   phiên: độ chính xác, số câu theo từng mức, thời gian, số câu bỏ qua.
 - Khái niệm mới mỗi ngày bị giới hạn bởi `daily_new_concepts` (mặc định 5). Tổng thời gian học

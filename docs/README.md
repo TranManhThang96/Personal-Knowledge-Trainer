@@ -42,3 +42,4 @@ Thư mục nào chưa có thì tạo khi có tài liệu đầu tiên.
 - [Plan 9: bước 2, Confidence + Blind Spots](plans/2026-12-23-confidence-blind-spots.md)
 - [Plan 10: bước 3, concept-centric và câu mở tự chấm](plans/2026-12-23-concept-centric.md)
 - [Plan: bước 4, AI sinh theo concept + Paste & Generate](plans/2026-12-23-ai-concept-pipeline.md)
+- [Plan 12: bước 5, AI chấm gợi ý grade](plans/2026-12-23-ai-grading.md)
