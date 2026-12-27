@@ -12,7 +12,7 @@ sau trước khi thực thi, không thêm shim.
 | 2. Confidence + Blind Spots | [`2026-12-23-confidence-blind-spots.md`](2026-12-23-confidence-blind-spots.md) | `0010` | xong (`51fb209`) |
 | 3. Concept-centric + câu mở tự chấm | [`2026-12-23-concept-centric.md`](2026-12-23-concept-centric.md) | `0011` | xong (`c2f88a4`) |
 | 4. AI sinh theo concept + Paste & Generate | [`2026-12-23-ai-concept-pipeline.md`](2026-12-23-ai-concept-pipeline.md) | `0012` | xong (`81f6deb`) |
-| 5. AI chấm gợi ý grade | [`2026-12-23-ai-grading.md`](2026-12-23-ai-grading.md) | không | chưa làm |
+| 5. AI chấm gợi ý grade | [`2026-12-23-ai-grading.md`](2026-12-23-ai-grading.md) | không | xong (`55f49a1`) |
 | 6. Planner ngân sách + insights đầy đủ | [`2026-12-23-daily-planner-insights.md`](2026-12-23-daily-planner-insights.md) | không | chưa làm |
 
 ```mermaid
