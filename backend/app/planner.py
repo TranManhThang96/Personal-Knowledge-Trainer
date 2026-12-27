@@ -1,5 +1,7 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, select
@@ -7,17 +9,153 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.clock import day_start
+from app.mastery import MASTERY_STREAK
 from app.models import Attempt, Concept, Question, ReviewState, Topic, User
 
-_FORMAT_ORDER = {
-    "flashcard": 0,
-    "vocab": 1,
-    "mcq": 2,
-    "true_false": 3,
-    "short_answer": 4,
-    "scenario": 5,
+# Seconds a learner is expected to spend on one card. The budget is spent in
+# these units, so it measures planned effort, not a wall clock.
+ESTIMATE_SECONDS: dict[str, int] = {
+    "flashcard": 20,
+    "vocab": 20,
+    "mcq": 30,
+    "true_false": 30,
+    "short_answer": 90,
+    "scenario": 180,
 }
-_FORMAT_RANK = case(_FORMAT_ORDER, value=Question.format, else_=99)
+# Consecutive correct answers on one question that open the next mastery level.
+CROSS_CHECK_STREAK = MASTERY_STREAK
+# Cheapest, most basic format first; used to break ties at the same mastery.
+FORMAT_ORDER: tuple[str, ...] = (
+    "flashcard",
+    "vocab",
+    "mcq",
+    "true_false",
+    "short_answer",
+    "scenario",
+)
+_FORMAT_RANK = case(
+    {format: index for index, format in enumerate(FORMAT_ORDER)},
+    value=Question.format,
+    else_=99,
+)
+
+Reason = Literal["due", "cross_check", "next_level", "new_concept"]
+
+
+@dataclass(frozen=True)
+class PlanCandidate:
+    """A question the planner may hand out today; no content, only what ranks it."""
+
+    question_id: int
+    concept_id: int
+    topic_id: int
+    format: str
+    mastery_level: int
+    reason: Reason
+    due_at: datetime | None = None
+    lapses: int = 0
+    blind_spot: bool = False
+
+    @property
+    def estimate_seconds(self) -> int:
+        return ESTIMATE_SECONDS[self.format]
+
+
+@dataclass(frozen=True)
+class Selection:
+    cards: list[PlanCandidate]
+    estimated_seconds: int
+    paused_new: bool
+
+
+def _by_priority_tier(card: PlanCandidate) -> tuple[int, int, int]:
+    return (
+        card.mastery_level,
+        FORMAT_ORDER.index(card.format),
+        card.question_id,
+    )
+
+
+def _due_order(card: PlanCandidate) -> tuple[bool, int, datetime, int]:
+    assert card.due_at is not None
+    # A recent blind spot first, then the most lapsed, then the longest overdue.
+    return (not card.blind_spot, -card.lapses, card.due_at, card.question_id)
+
+
+def select_plan(
+    *,
+    due: Sequence[PlanCandidate],
+    cross_check: Sequence[PlanCandidate],
+    next_level: Sequence[PlanCandidate],
+    new_concepts: Sequence[PlanCandidate],
+    budget_seconds: int,
+    new_quota: int,
+) -> Selection:
+    """Order the candidates and keep as many as the budget allows.
+
+    Every due card counts towards the backlog test, not only the ones that fit:
+    a backlog bigger than the budget pauses new concepts. At least one card is
+    always kept when any exists, even if it alone costs more than the budget.
+    """
+    backlog_seconds = sum(card.estimate_seconds for card in due)
+    paused_new = backlog_seconds > budget_seconds
+
+    ordered = sorted(due, key=_due_order)
+    ordered += sorted(cross_check, key=_by_priority_tier)
+    seen_concepts = {card.concept_id for card in cross_check}
+    for card in sorted(next_level, key=_by_priority_tier):
+        # One unseen card per concept per day; cross-check already took it.
+        if card.concept_id not in seen_concepts:
+            seen_concepts.add(card.concept_id)
+            ordered.append(card)
+    if not paused_new and new_quota > 0:
+        ordered += sorted(new_concepts, key=lambda c: (c.concept_id, c.question_id))[
+            :new_quota
+        ]
+
+    chosen: list[PlanCandidate] = []
+    total = 0
+    for card in ordered:
+        # Stop at the first card that does not fit instead of skipping it, so
+        # a cheap low-priority card never jumps ahead of an expensive one.
+        if chosen and total + card.estimate_seconds > budget_seconds:
+            break
+        chosen.append(card)
+        total += card.estimate_seconds
+    return Selection(cards=chosen, estimated_seconds=total, paused_new=paused_new)
+
+
+def interleave(cards: Sequence[PlanCandidate]) -> list[PlanCandidate]:
+    """Greedy reorder: avoid neighbours from one topic, then from one concept.
+
+    Each step takes the earliest remaining card whose topic differs from the
+    previous card; failing that, whose concept differs; failing that, simply
+    the earliest. With nothing to separate, the input order is kept.
+    """
+    remaining = list(cards)
+    result: list[PlanCandidate] = []
+    while remaining:
+        pick = 0
+        if result:
+            previous = result[-1]
+            by_topic = next(
+                (i for i, c in enumerate(remaining) if c.topic_id != previous.topic_id),
+                None,
+            )
+            by_concept = next(
+                (
+                    i
+                    for i, c in enumerate(remaining)
+                    if c.concept_id != previous.concept_id
+                ),
+                None,
+            )
+            if by_topic is not None:
+                pick = by_topic
+            elif by_concept is not None:
+                pick = by_concept
+        result.append(remaining.pop(pick))
+    return result
 
 
 @dataclass(frozen=True)
