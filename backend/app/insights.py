@@ -187,3 +187,27 @@ async def knowledge(
         topics=await _topic_insights(db, user_id, since),
         blind_spots=await _blind_spots(db, user_id, since),
     )
+
+
+async def blind_spot_concept_ids(
+    db: AsyncSession, *, user_id: int, now: datetime
+) -> set[int]:
+    """Concepts with a confident wrong answer in the last 30 days.
+
+    Same rule as the blind-spot list (confidence >= 3, wrong, published
+    question) so the planner and the Insights page agree.
+    """
+    since = now - timedelta(days=INSIGHTS_WINDOW_DAYS)
+    rows = await db.execute(
+        select(Question.concept_id)
+        .join(Attempt, Attempt.question_id == Question.id)
+        .where(
+            Attempt.user_id == user_id,
+            Attempt.at >= since,
+            Attempt.confidence >= BLIND_SPOT_MIN_CONFIDENCE,
+            Attempt.correct.is_(False),
+            Question.status == "published",
+        )
+        .distinct()
+    )
+    return set(rows.scalars())
