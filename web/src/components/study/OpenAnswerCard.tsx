@@ -2,11 +2,13 @@ import { useState } from "react";
 import type { StudyCardProps } from "../StudyCard";
 import { GradeButtons } from "../GradeButtons";
 import { Button } from "../ui";
+import { answerError, MAX_ANSWER_CHARS, suggestedGrade } from "../../lib/rubric";
+import { RubricPanel } from "./RubricPanel";
 import { text } from "./content";
 
 /**
- * short_answer / scenario: submit free text, show reference answer + key points,
- * then the learner confirms one of four grades (AI suggestion comes in step 5).
+ * short_answer / scenario: submit free text, show rubric + reference answer + key
+ * points, then the learner confirms one of four grades (AI suggests one).
  */
 export function OpenAnswerCard({
   card,
@@ -19,7 +21,8 @@ export function OpenAnswerCard({
   const [answer, setAnswer] = useState("");
   const content = card.content;
   const isScenario = card.format === "scenario";
-  const ready = confidence !== null && !busy && answer.trim().length > 0;
+  const problem = answerError(answer);
+  const ready = confidence !== null && !busy && problem === null;
 
   return (
     <div className="grid gap-4">
@@ -43,26 +46,52 @@ export function OpenAnswerCard({
             <textarea
               aria-label="Câu trả lời của bạn"
               value={answer}
-              maxLength={5000}
+              maxLength={MAX_ANSWER_CHARS}
               disabled={busy || confidence === null}
+              readOnly={busy}
               onChange={(event) => setAnswer(event.target.value)}
               className="min-h-40 w-full rounded-md border border-line bg-surface p-3 text-[14px]"
               placeholder="Viết câu trả lời trước khi xem đáp án…"
             />
           </label>
+          <p className="text-right text-xs text-muted">
+            {answer.trim().length}/{MAX_ANSWER_CHARS}
+          </p>
+          {answer.length > 0 && problem ? (
+            <p role="alert" className="text-sm text-danger">
+              {problem}
+            </p>
+          ) : null}
           <div className="flex items-center gap-2">
             <Button
               disabled={!ready}
               loading={busy}
-              onClick={() => onSubmitText(answer.trim())}
+              onClick={() => {
+                if (busy || confidence === null || problem !== null) return;
+                onSubmitText(answer.trim());
+              }}
             >
-              Gửi câu trả lời
+              {busy ? "Đang chấm…" : "Gửi câu trả lời"}
             </Button>
             <span className="text-xs text-muted">1–5000 ký tự</span>
           </div>
+          {busy ? (
+            <p role="status" className="text-sm text-muted">
+              AI đang chấm câu trả lời — thường vài giây, quá 20 giây sẽ chuyển
+              sang tự chấm.
+            </p>
+          ) : null}
         </div>
       ) : (
         <div className="grid gap-4">
+          {result.evaluation ? (
+            <RubricPanel evaluation={result.evaluation} />
+          ) : (
+            <p className="rounded-xl border border-line bg-surface-2 p-3 text-sm text-muted">
+              AI chưa chấm được câu này. So với đáp án tham chiếu bên dưới rồi tự
+              chọn mức phù hợp.
+            </p>
+          )}
           <section
             role="region"
             aria-label="Đáp án tham chiếu"
@@ -93,6 +122,7 @@ export function OpenAnswerCard({
             <GradeButtons
               disabled={busy || !result.needs_self_grade}
               onGrade={(grade) => onConfirm(grade)}
+              suggested={suggestedGrade(result.evaluation)}
             />
           </div>
         </div>
