@@ -80,3 +80,37 @@ tra chưa hỏi độ tự tin nên attempt `exam` và dữ liệu cũ trước 
 Chủ đề xuất hiện khi có ít nhất một câu `published`. Cửa sổ tính từ `now - 30 ngày` (attempt
 đúng 30 ngày + 1 phút trước bị loại). Endpoint: `GET /api/insights/knowledge`.
 
+
+## Kế hoạch ngày (planner)
+
+`backend/app/planner.py:plan_day` dựng hàng đợi cho `GET /api/study/queue?mode=normal|busy`.
+Phần chọn câu là hàm thuần `select_plan`/`interleave` (test bằng dãy tường minh); phần SQL
+chỉ lấy ứng viên. FSRS vẫn quyết định *khi nào* một câu đến hạn; planner quyết định *hôm nay
+làm gì* với ngân sách thời gian.
+
+| Thành phần | Quy tắc |
+|---|---|
+| Ngân sách | `mode=normal` → `users.daily_minutes` (mặc định 15); `mode=busy` → `users.busy_minutes` (mặc định 5) |
+| Ước lượng/câu | flashcard 20s, vocab 20s, mcq 30s, true_false 30s, short_answer 90s, scenario 180s (`ESTIMATE_SECONDS`) |
+| Thứ tự | (1) đến hạn: concept có blind spot 30 ngày gần nhất, rồi `lapses` giảm dần, rồi `due_at` tăng dần; (2) kiểm tra chéo; (3) câu chưa làm của concept đã giới thiệu, mastery thấp trước, cùng mastery theo `FORMAT_ORDER`; (4) concept mới |
+| Cắt theo ngân sách | thêm lần lượt tới khi câu kế tiếp làm tổng vượt ngân sách thì dừng (không nhảy cóc). Luôn giữ ít nhất một câu nếu có ứng viên, kể cả khi một mình nó vượt ngân sách |
+| Tạm dừng nạp mới | tổng ước lượng của **toàn bộ** câu đến hạn **>** ngân sách → không thêm concept mới, `paused_new=true`. Bằng đúng ngân sách thì không tạm dừng |
+| Concept mới | tối đa `daily_new_concepts - introduced_today`, mỗi concept một câu mức mastery thấp nhất, theo `concepts.id` tăng dần |
+| `introduced_today` | số concept có attempt đầu tiên trong ngày (theo `APP_TIMEZONE`), mọi context, kể cả `exam` |
+| Interleaving | xếp lại tham lam: câu kế tiếp khác topic với câu trước, không được thì khác concept, không được thì giữ thứ tự ưu tiên |
+| Không học bù | câu quá hạn nhiều ngày là câu đến hạn bình thường: xuất hiện một lần, tốn một suất ước lượng |
+
+### Kiểm tra chéo và mastery
+
+- Chuỗi đúng liên tiếp của một câu là dãy `attempts.correct = true` gần nhất, bỏ qua attempt
+  chưa có `grade` (câu mở đang chờ người học xác nhận). Không lưu cờ riêng.
+- Mastery của concept là `mastery_level` cao nhất trong các câu có chuỗi ≥ `CROSS_CHECK_STREAK`
+  (= 2); tính cả câu đã `archived`; chưa có thì 0.
+- Kiểm tra chéo: concept có mastery `m ≥ 1` và còn câu published chưa từng làm (chưa có
+  `review_states`) ở mức `> m` thì đưa vào kế hoạch câu ở mức **cao hơn gần nhất** (spec ghi
+  "mức cao nhất gần đó"; planner hiểu là nhích lên từng mức một). Mỗi concept chỉ góp tối đa
+  một câu chưa làm mỗi ngày. Lý do trả về là `cross_check`; không tính vào concept mới và
+  không đụng lịch FSRS của câu đã làm.
+
+`GET /api/stats` trả `new_remaining = max(0, daily_new_concepts - introduced_today)`.
+

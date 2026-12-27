@@ -108,6 +108,7 @@ Chuyển động tắt theo `prefers-reduced-motion`; focus dùng `:focus-visibl
 - Shell `UserLayout`: khung `max-w-[520px]`, header dính trên (ẩn ở `/study`), tab bar dưới cố định. Mỗi tab là một route lazy.
 - `AppHeader`: lời chào theo giờ, chip chuỗi ngày (`/api/stats`), `ThemeToggle`, menu tài khoản (link Quản trị, Đăng xuất).
 - Hôm nay: `progressOf({due, fresh, done})` + `weekDays(today, reviews)` trong `lib/dashboard.ts`; ring, dải 7 ngày, 3 KPI, tiến độ chủ đề, card câu sai và đề gần nhất.
+- Today: thẻ kế hoạch `PlanCard` đọc `GET /api/study/queue?limit=100&mode=` (ước tính phút, số câu, số khái niệm mới, ngân sách) kèm công tắc "Hôm nay bận" gửi `mode=busy`; khi `paused_new` hiện một dòng trung tính, không màu cảnh báo, không nhắc chuỗi. Nút "Bắt đầu ôn" dẫn tới `/study` hoặc `/study?mode=busy`. Logic chữ ở `lib/plan.ts`.
 - Ôn: `StudySession` sở hữu confidence/result/mutations; chọn `ConfidencePicker` trước khi làm bất
   cứ thao tác nào (4 mức; phím `A`/`S`/`D`/`F` = 1–4, vì `1–4` dùng để chấm). `StudyCard` rẽ
   theo `format` trong `components/study/`: `FlipCard` (flashcard/vocab) gọi
@@ -118,9 +119,11 @@ Chuyển động tắt theo `prefers-reduced-motion`; focus dùng `:focus-visibl
   `POST /api/study/attempts/{id}/grade` khi người học tự chấm. Queue không chứa đáp án. `Grade`,
   `Confidence`, `ReviewSource` suy từ `AttemptIn`; `lib/confidence.ts` giữ bảng mức và phím;
   `summarizeSession` trong `lib/studySummary.ts` cho tóm tắt cuối phiên.
+- Study: nhận `DayPlan.items` đúng thứ tự server (đã interleave), không sắp lại ở client; chip "Hôm nay bận" ghi `mode=busy` lên URL. `lib/queue.ts` đếm theo `reason` (`due`, `cross_check`, `next_level`, `new_concept`).
 - Đề: danh sách có `best_score`/`attempt_count`; runner có drawer danh sách câu và confirm nộp; kết quả có ring điểm, chip đúng/sai/bỏ trống và filter "Sai". `?attempt=<id>` mở lại bài đã nộp.
 - Từ vựng: `/api/vocab` + debounce 300ms, chip topic/level, tải thêm theo `offset`, bottom sheet chi tiết (ví dụ, phát âm).
 - Kiến thức (`/insights`): `GET /api/insights/knowledge` cho bảng chủ đề (chính xác, độ tự tin, nhận định, 30 ngày) và danh sách Điểm mù; bên dưới giữ phần hoạt động cũ (`/api/stats/series` 7/30 ngày, `fillDays`/`heatmapWeeks`/`accuracyLine` trong `lib/stats.ts`, `BarChart`, `Heatmap`). `lib/insights.ts` làm tròn xuống khi hiển thị để 74,99% không hiện thành 75%.
+- Insights: mỗi chủ đề có `ConceptList` (thu gọn bằng `<details>`) liệt kê khái niệm với mức mastery 0..4 (`lib/concepts.ts`) và huy hiệu "Điểm mù"; thứ tự do server: điểm mù trước, rồi mastery thấp.
 
 Endpoint app đọc thêm từ Plan B/C: `GET /api/vocab`, `GET /api/attempts`, `GET /api/attempts/{id}`, `GET /api/stats/series`; `GET /api/exams` trả thêm `best_score`, `attempt_count`, `last_attempt_id`. Study ghi qua `POST /api/study/attempts`, `/grade` và reveal. Admin câu hỏi/khái niệm dùng `/api/admin/questions` và `/api/admin/concepts`. `web/scripts/check-contract.mjs` giữ danh sách này.
 
@@ -134,6 +137,7 @@ Endpoint app đọc thêm từ Plan B/C: `GET /api/vocab`, `GET /api/attempts`, 
 - Khái niệm (`/admin/concepts`): bảng có số câu theo khái niệm, lọc chủ đề/tìm tên, tạo/sửa/xoá (409 nếu còn câu), cảnh báo trùng tên khi tạo/sửa, gộp nhiều khái niệm cùng chủ đề vào một đích (chuyển câu sang đích rồi xoá nguồn, một transaction).
 - Nguồn & sinh: `PasteGenerate` (dán → source → job preset → poll → mở `ReviewModal`, topic cuối lưu `localStorage`), `SourceDrawer` (text/URL/PDF) + `JobForm` (bảng nhóm, `lib/jobGroups.ts` khớp luật backend, nút "Bộ đầy đủ") + bảng job poll 2s. Job `succeeded` chưa duyệt tự mở `ReviewModal` một lần (ref giữ id đã mở). Modal hai cột: trái candidate nhóm theo `concept_key` (checkbox cả concept, chọn/bỏ hàng loạt), phải `ConceptPicker` (tên/tóm tắt hoặc concept có sẵn) và `CandidateEditor` (tái dùng `QuestionEditor`, PATCH candidate); commit gửi `concepts[]`, 422 "similar" chuyển câu đó sang `force` và yêu cầu bấm Lưu lần nữa.
 - Chủ đề: bảng có `counts` câu hỏi theo trạng thái (API), sửa tên inline, xoá qua `useConfirm` (409 nếu còn khái niệm). Tài khoản: tạo trong drawer; sửa vai trò/3 giới hạn `daily_minutes`/`daily_new_concepts`/`busy_minutes`/mật khẩu/khoá trong drawer, khoá và xoá đều confirm. Không tự hạ quyền chính mình (API trả 409). Tổng quan (`/admin`) có số câu và số khái niệm đã xuất bản.
+- Admin Tài khoản: ba ô giới hạn (`lib/userLimits.ts`, biên 1-240 / 0-50 / 1-60 khớp `UserPatch`).
 - `useToast`/`useConfirm` bọc trong `main.tsx`; mọi thao tác phá huỷ đi qua confirm, thao tác thành công có toast. Form lỗi giữ nguyên dữ liệu và không đóng drawer.
 
 ## Chạy và kiểm

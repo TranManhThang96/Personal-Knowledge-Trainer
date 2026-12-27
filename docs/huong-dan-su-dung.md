@@ -49,7 +49,7 @@ lần để cài `pgvector` và `pg_trgm`.
 
 | Màn hình | Làm gì |
 |---|---|
-| **Hôm nay** (`/`) | vòng tiến độ `đã ôn/(đã ôn + đến hạn + mới)`, dải 7 ngày, 3 số (đến hạn, mới, chuỗi), tiến độ từng chủ đề, card câu sai và đề gần nhất. Nút làm mới ở góc phải |
+| **Hôm nay** (`/`) | vòng tiến độ, **thẻ kế hoạch** (ước tính phút, số câu, số khái niệm mới, ngân sách phút) với công tắc **Hôm nay bận**, dải 7 ngày, 3 số (đến hạn, mới, chuỗi), tiến độ từng chủ đề, card câu sai và đề gần nhất. Nút làm mới ở góc phải |
 | **Ôn** (`/study`) | phiên ôn. Chip chủ đề/level giữ bộ lọc trên URL (`/study?topic_id=1&level=easy`); segmented **Tất cả / Câu sai** |
 | **Câu sai** (`/review-wrong`) | các câu từng trả lời sai và đã đến hạn (sai quay lại từ ngày hôm sau) |
 | **Đề** (`/exams`) | hai tab **Có thể làm** (điểm cao nhất, số lần làm) và **Lịch sử** (mở lại bài đã nộp) |
@@ -86,6 +86,25 @@ Thanh dưới có 5 tab: **Hôm nay, Ôn, Đề, Từ vựng, Kiến thức**. T
   admin đặt ở `/admin/users`. Hết hạn mức thì chỉ còn câu đã đến hạn.
 - Lượt ôn lấy hàng đợi **một lần** khi mở trang; đang ôn mà đổi bộ lọc thì phiên bắt đầu lại.
 - Học cần mạng. PWA chỉ cache giao diện, mất mạng thì hiện màn hình offline.
+
+### Kế hoạch ngày và ngày bận
+
+- Mỗi ngày app lập danh sách theo **ngân sách phút** của tài khoản (mặc định 15 phút; ngày bận
+  5 phút). Phút là ước lượng: thẻ/từ vựng 20 giây, trắc nghiệm 30 giây, câu ngắn 90 giây,
+  tình huống 180 giây. Danh sách luôn có ít nhất một câu nếu còn câu cần làm.
+- Bật **Hôm nay bận** ở màn Hôm nay (hoặc chip **Hôm nay bận** ở màn Ôn) để dùng ngân sách ngày
+  bận; tắt thì về bình thường. Đây là lựa chọn của bạn mỗi lần, không cần giải thích gì.
+- Thứ tự: câu đến hạn (khái niệm từng có điểm mù trước), rồi **kiểm tra chéo**
+  (khi bạn đã đúng liên tiếp 2 lần ở một mức, câu mức cao hơn gần nhất của khái niệm đó xuất
+  hiện), rồi câu chưa làm của khái niệm đã học, rồi khái niệm mới. Các câu được xen kẽ để
+  tránh liên tiếp cùng chủ đề/khái niệm.
+- Khi số câu đến hạn nhiều hơn ngân sách, app tạm không thêm khái niệm mới và báo bằng một
+  dòng trung tính. Câu quá hạn nhiều ngày chỉ là câu đến hạn bình thường: không dồn thêm giờ.
+- Khái niệm mới mỗi ngày bị giới hạn bởi `daily_new_concepts` (mặc định 5); làm một câu của
+  khái niệm trong đề thi cũng tính là đã gặp khái niệm đó hôm nay.
+
+Ở **Thống kê → Kiến thức** (`/insights`), mỗi chủ đề mở được danh sách khái niệm với mức đã
+vững (1 Nhận diện, 2 Nhớ lại, 3 Hiểu bản chất, 4 Vận dụng) và nhãn **Điểm mù**.
 
 ### Làm đề
 
@@ -147,6 +166,9 @@ Chủ đề  →  Nguồn  →  Job sinh  →  Duyệt nháp  →  Câu hỏi / 
    đổi mật khẩu, bật/tắt, đặt `daily_minutes` (1–240), `daily_new_concepts` (0–50),
    `busy_minutes` (1–60). Đổi mật khẩu hoặc vô hiệu hoá sẽ đăng xuất mọi phiên của tài khoản
    đó ngay.
+
+Giới hạn mỗi tài khoản (sửa ở /admin/users): phút ôn mỗi ngày (1-240, mặc định 15), khái niệm
+mới mỗi ngày (0-50, mặc định 5), phút ngày bận (1-60, mặc định 5).
 
 Tổng quan (`/admin`) hiển thị thêm số câu và số khái niệm đã xuất bản. Ràng buộc cần biết:
 đáp án đúng của một câu trắc nghiệm đã nằm trong đề **đã xuất bản** thì không sửa được (các
