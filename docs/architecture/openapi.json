@@ -807,6 +807,34 @@
         "title": "ConceptIn",
         "type": "object"
       },
+      "ConceptInsightOut": {
+        "properties": {
+          "concept_id": {
+            "title": "Concept Id",
+            "type": "integer"
+          },
+          "has_blind_spot": {
+            "title": "Has Blind Spot",
+            "type": "boolean"
+          },
+          "mastery": {
+            "title": "Mastery",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "concept_id",
+          "title",
+          "mastery",
+          "has_blind_spot"
+        ],
+        "title": "ConceptInsightOut",
+        "type": "object"
+      },
       "ConceptOut": {
         "properties": {
           "created_at": {
@@ -950,6 +978,42 @@
           "rationale"
         ],
         "title": "CriterionOut",
+        "type": "object"
+      },
+      "DayPlanOut": {
+        "properties": {
+          "budget_minutes": {
+            "title": "Budget Minutes",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "estimated_minutes": {
+            "title": "Estimated Minutes",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "paused_new": {
+            "title": "Paused New",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "budget_minutes",
+          "estimated_minutes",
+          "paused_new",
+          "count",
+          "items"
+        ],
+        "title": "DayPlanOut",
         "type": "object"
       },
       "DayPoint": {
@@ -1944,6 +2008,12 @@
             "type": "integer"
           },
           "reason": {
+            "enum": [
+              "due",
+              "cross_check",
+              "next_level",
+              "new_concept"
+            ],
             "title": "Reason",
             "type": "string"
           },
@@ -2356,6 +2426,13 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptInsightOut"
+            },
+            "title": "Concepts",
+            "type": "array"
+          },
           "confidence_index": {
             "anyOf": [
               {
@@ -2382,7 +2459,8 @@
           "attempts",
           "accuracy",
           "confidence_index",
-          "assessment"
+          "assessment",
+          "concepts"
         ],
         "title": "TopicInsightOut",
         "type": "object"
@@ -5715,6 +5793,20 @@
         "parameters": [
           {
             "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "normal",
+              "enum": [
+                "normal",
+                "busy"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -5769,11 +5861,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/QueueCardOut"
-                  },
-                  "title": "Response Queue Api Study Queue Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/DayPlanOut"
                 }
               }
             },

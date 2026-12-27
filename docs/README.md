@@ -43,3 +43,4 @@ Thư mục nào chưa có thì tạo khi có tài liệu đầu tiên.
 - [Plan 10: bước 3, concept-centric và câu mở tự chấm](plans/2026-12-23-concept-centric.md)
 - [Plan: bước 4, AI sinh theo concept + Paste & Generate](plans/2026-12-23-ai-concept-pipeline.md)
 - [Plan 12: bước 5, AI chấm gợi ý grade](plans/2026-12-23-ai-grading.md)
+- [Plan bước 6: planner ngân sách ngày + insights theo concept](plans/2026-12-23-daily-planner-insights.md)

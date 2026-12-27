@@ -26,7 +26,7 @@ from app.content import (
 )
 from app.db import get_db
 from app.models import AiEvaluation, Question, User
-from app.planner import QueueCard, build_queue, wrong_cards
+from app.planner import PlanMode, QueueCard, Reason, plan_day, wrong_cards
 from app.reviews import stats
 from app.srs import Confidence, Grade
 
@@ -45,7 +45,15 @@ class QueueCardOut(BaseModel):
     content: dict[str, Any]
     is_new: bool
     due_at: datetime | None
-    reason: str
+    reason: Reason
+
+
+class DayPlanOut(BaseModel):
+    budget_minutes: int
+    estimated_minutes: int
+    paused_new: bool
+    count: int
+    items: list[QueueCardOut]
 
 
 class RevealOut(BaseModel):
@@ -255,26 +263,35 @@ async def grade_attempt(
     return _attempt_out(result)
 
 
-@router.get("/study/queue", response_model=list[QueueCardOut])
+@router.get("/study/queue", response_model=DayPlanOut)
 async def queue(
     request: Request,
+    mode: PlanMode = "normal",
     limit: int = Query(default=30, ge=1, le=100),
     topic_id: int | None = None,
     level: Level | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> list[QueueCardOut]:
+) -> DayPlanOut:
     tz = ZoneInfo(request.app.state.settings.app_timezone)
-    cards = await build_queue(
+    plan = await plan_day(
         db,
         user=user,
         now=utcnow(),
         tz=tz,
+        mode=mode,
         limit=limit,
         topic_id=topic_id,
         level=level,
     )
-    return [_card_out(card) for card in cards]
+    items = [_card_out(card) for card in plan.cards]
+    return DayPlanOut(
+        budget_minutes=plan.budget_minutes,
+        estimated_minutes=plan.estimated_minutes,
+        paused_new=plan.paused_new,
+        count=len(items),
+        items=items,
+    )
 
 
 @router.get("/review/wrong", response_model=list[QueueCardOut])

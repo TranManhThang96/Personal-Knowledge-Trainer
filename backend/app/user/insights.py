@@ -13,6 +13,15 @@ from app.models import User
 router = APIRouter(prefix="/api", tags=["insights"])
 
 
+class ConceptInsightOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    concept_id: int
+    title: str
+    mastery: int
+    has_blind_spot: bool
+
+
 class TopicInsightOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -22,6 +31,7 @@ class TopicInsightOut(BaseModel):
     accuracy: float | None
     confidence_index: float | None
     assessment: Assessment
+    concepts: list[ConceptInsightOut]
 
 
 class BlindSpotOut(BaseModel):

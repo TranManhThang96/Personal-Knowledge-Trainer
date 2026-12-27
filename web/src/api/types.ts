@@ -31,13 +31,16 @@ export type AdminUser = Res<"/api/admin/users", "get">[number];
 
 export type TopicCard = Res<"/api/topics", "get">[number];
 export type AdminTopic = Res<"/api/admin/topics", "get">[number];
-export type QueueCard = Res<"/api/study/queue", "get">[number];
+export type DayPlan = Res<"/api/study/queue", "get">;
+export type QueueCard = DayPlan["items"][number];
+export type PlanMode = NonNullable<Query<"/api/study/queue">["mode"]>;
 export type Stats = Res<"/api/stats", "get">;
 export type StatsSeries = Res<"/api/stats/series", "get">;
 export type SeriesDay = StatsSeries["days"][number];
 export type TopicStat = StatsSeries["topics"][number];
 export type Knowledge = Res<"/api/insights/knowledge", "get">;
 export type TopicInsight = Knowledge["topics"][number];
+export type ConceptInsight = TopicInsight["concepts"][number];
 export type BlindSpot = Knowledge["blind_spots"][number];
 export type Assessment = TopicInsight["assessment"];
 export type AttemptSummary = Res<"/api/attempts", "get">[number];

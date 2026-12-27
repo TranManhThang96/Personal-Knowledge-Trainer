@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 from app.attempts import record_attempt
 from app.models import Attempt, ReviewState, User
-from app.planner import build_queue, introduced_concepts_today, wrong_cards
+from app.planner import introduced_concepts_today, plan_day, wrong_cards
 from app.reviews import stats
 
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -11,14 +11,16 @@ NOW = datetime(2026, 12, 23, 3, 0, tzinfo=UTC)  # 10:00 sáng 23/12 giờ VN
 
 
 async def _queue(db, user, **kwargs):
-    return await build_queue(
+    plan = await plan_day(
         db,
         user=user,
         now=kwargs.pop("now", NOW),
         tz=TZ,
+        mode=kwargs.pop("mode", "normal"),
         limit=kwargs.pop("limit", 30),
         **kwargs,
     )
+    return plan.cards
 
 
 async def test_due_cards_come_first_ordered_by_due_at_and_hide_draft_archived(

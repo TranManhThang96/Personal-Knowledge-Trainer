@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { adminApi, qk } from "../../api/endpoints";
 import type { AdminUser } from "../../api/types";
-import { parseCount } from "../../lib/numbers";
+import { USER_LIMITS, parseLimit, type LimitKey } from "../../lib/userLimits";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input, Select, Switch } from "../../components/ui/field";
@@ -76,9 +76,11 @@ function EditUserDrawer({ user, onClose }: { user: AdminUser | null; onClose: ()
   const toast = useToast();
   const confirm = useConfirm();
   const [role, setRole] = useState<"user" | "admin">(user?.role === "admin" ? "admin" : "user");
-  const [minutes, setMinutes] = useState(String(user?.daily_minutes ?? 15));
-  const [newConcepts, setNewConcepts] = useState(String(user?.daily_new_concepts ?? 5));
-  const [busy, setBusy] = useState(String(user?.busy_minutes ?? 5));
+  const [limits, setLimits] = useState<Record<LimitKey, string>>({
+    daily_minutes: String(user?.daily_minutes ?? 15),
+    daily_new_concepts: String(user?.daily_new_concepts ?? 5),
+    busy_minutes: String(user?.busy_minutes ?? 5),
+  });
   const [password, setPassword] = useState("");
   const [active, setActive] = useState(user?.is_active ?? true);
 
@@ -91,27 +93,27 @@ function EditUserDrawer({ user, onClose }: { user: AdminUser | null; onClose: ()
     },
   });
 
-  const parsedMinutes = parseCount(minutes, 240);
-  const minutesValue = parsedMinutes !== null && parsedMinutes >= 1 ? parsedMinutes : null;
-  const parsedNewConcepts = parseCount(newConcepts, 50);
-  const parsedBusy = parseCount(busy, 60);
-  const busyValue = parsedBusy !== null && parsedBusy >= 1 ? parsedBusy : null;
+  const LIMIT_KEYS: LimitKey[] = ["daily_minutes", "daily_new_concepts", "busy_minutes"];
+  const parsed = {
+    daily_minutes: parseLimit(limits.daily_minutes, "daily_minutes"),
+    daily_new_concepts: parseLimit(limits.daily_new_concepts, "daily_new_concepts"),
+    busy_minutes: parseLimit(limits.busy_minutes, "busy_minutes"),
+  };
+  const limitsValid = LIMIT_KEYS.every((key) => parsed[key] !== null);
   const dirty =
     user !== null &&
     (role !== user.role ||
-      minutesValue !== user.daily_minutes ||
-      parsedNewConcepts !== user.daily_new_concepts ||
-      busyValue !== user.busy_minutes ||
+      LIMIT_KEYS.some((key) => parsed[key] !== user[key]) ||
       password.length > 0 ||
       active !== user.is_active);
 
   const save = () => {
-    if (!user || minutesValue === null || parsedNewConcepts === null || busyValue === null) return;
+    if (!user || !limitsValid) return;
     patch.mutate({
       role,
-      daily_minutes: minutesValue,
-      daily_new_concepts: parsedNewConcepts,
-      busy_minutes: busyValue,
+      daily_minutes: parsed.daily_minutes!,
+      daily_new_concepts: parsed.daily_new_concepts!,
+      busy_minutes: parsed.busy_minutes!,
       ...(password ? { password } : {}),
       is_active: active,
     });
@@ -149,7 +151,7 @@ function EditUserDrawer({ user, onClose }: { user: AdminUser | null; onClose: ()
             </Button>
             <Button
               size="sm"
-              disabled={!dirty || minutesValue === null || parsedNewConcepts === null || busyValue === null}
+              disabled={!dirty || !limitsValid}
               loading={patch.isPending}
               onClick={save}
             >
@@ -171,36 +173,20 @@ function EditUserDrawer({ user, onClose }: { user: AdminUser | null; onClose: ()
             <option value="admin">admin</option>
           </Select>
         </label>
-        <label className="grid gap-1 text-[13px]">
-          <span className="font-medium">Phút mỗi ngày</span>
-          <Input
-            inputMode="numeric"
-            value={minutes}
-            invalid={minutesValue === null}
-            onChange={(event) => setMinutes(event.target.value)}
-            hint="1–240"
-          />
-        </label>
-        <label className="grid gap-1 text-[13px]">
-          <span className="font-medium">Khái niệm mới mỗi ngày</span>
-          <Input
-            inputMode="numeric"
-            value={newConcepts}
-            invalid={parsedNewConcepts === null}
-            onChange={(event) => setNewConcepts(event.target.value)}
-            hint="0–50"
-          />
-        </label>
-        <label className="grid gap-1 text-[13px]">
-          <span className="font-medium">Ngày bận (phút)</span>
-          <Input
-            inputMode="numeric"
-            value={busy}
-            invalid={busyValue === null}
-            onChange={(event) => setBusy(event.target.value)}
-            hint="1–60"
-          />
-        </label>
+        {LIMIT_KEYS.map((key) => (
+          <label key={key} className="grid gap-1 text-[13px]">
+            <span className="font-medium">{USER_LIMITS[key].label}</span>
+            <Input
+              inputMode="numeric"
+              value={limits[key]}
+              invalid={parsed[key] === null}
+              onChange={(event) =>
+                setLimits((current) => ({ ...current, [key]: event.target.value }))
+              }
+              hint={USER_LIMITS[key].hint}
+            />
+          </label>
+        ))}
         <label className="grid gap-1 text-[13px]">
           <span className="font-medium">Mật khẩu mới</span>
           <Input
@@ -241,7 +227,7 @@ export default function Users() {
       render: (user) => <Badge tone={user.is_active ? "ok" : "danger"}>{user.is_active ? "Hoạt động" : "Đã khoá"}</Badge>,
     },
     {
-      key: "minutes",
+      key: "daily_minutes",
       header: "Phút/ngày",
       width: "100px",
       align: "right",
@@ -249,17 +235,17 @@ export default function Users() {
       render: (user) => <span className="tabular-nums">{user.daily_minutes}</span>,
     },
     {
-      key: "newConcepts",
-      header: "Concept mới/ngày",
-      width: "140px",
+      key: "daily_new_concepts",
+      header: "Khái niệm mới/ngày",
+      width: "150px",
       align: "right",
       sortValue: (user) => user.daily_new_concepts,
       render: (user) => <span className="tabular-nums">{user.daily_new_concepts}</span>,
     },
     {
-      key: "busy",
-      header: "Ngày bận",
-      width: "100px",
+      key: "busy_minutes",
+      header: "Phút ngày bận",
+      width: "120px",
       align: "right",
       sortValue: (user) => user.busy_minutes,
       render: (user) => <span className="tabular-nums">{user.busy_minutes}</span>,

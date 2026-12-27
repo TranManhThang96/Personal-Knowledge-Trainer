@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from tests.conftest import login
 
 
@@ -194,3 +196,45 @@ async def test_admin_cannot_demote_themselves(client, make_user):
     resp = await client.patch("/api/admin/users/1", json={"role": "user"})
 
     assert resp.status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("field", "low", "high"),
+    [
+        ("daily_minutes", 1, 240),
+        ("daily_new_concepts", 0, 50),
+        ("busy_minutes", 1, 60),
+    ],
+)
+async def test_limits_accept_their_bounds_and_reject_one_step_outside(
+    client, make_user, field, low, high
+):
+    await _admin(client, make_user)
+    bob = await make_user("bob", "correct-horse")
+
+    for value in (low, high):
+        resp = await client.patch(f"/api/admin/users/{bob.id}", json={field: value})
+        assert resp.status_code == 200 and resp.json()[field] == value
+
+    for value in (low - 1, high + 1):
+        resp = await client.patch(f"/api/admin/users/{bob.id}", json={field: value})
+        assert resp.status_code == 422
+
+    kept = [
+        u for u in (await client.get("/api/admin/users")).json() if u["id"] == bob.id
+    ]
+    assert kept[0][field] == high
+
+
+async def test_patching_one_limit_leaves_the_others_alone(client, make_user):
+    await _admin(client, make_user)
+    bob = await make_user("bob", "correct-horse")
+
+    resp = await client.patch(f"/api/admin/users/{bob.id}", json={"busy_minutes": 10})
+
+    body = resp.json()
+    assert (
+        body["daily_minutes"],
+        body["daily_new_concepts"],
+        body["busy_minutes"],
+    ) == (15, 5, 10)

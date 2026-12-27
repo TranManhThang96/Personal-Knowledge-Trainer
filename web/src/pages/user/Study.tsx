@@ -6,9 +6,10 @@ import { StudySession } from "../../components/StudySession";
 import { Card, ErrorNote, LinkButton, Spinner } from "../../components/ui";
 import { Icon } from "../../components/ui/icon";
 import { LEVELS } from "../../lib/levels";
-import { orderForDisplay, summarizeQueue, summaryText } from "../../lib/queue";
+import { budgetText } from "../../lib/plan";
+import { summarizeQueue, summaryText } from "../../lib/queue";
 
-const BATCH = 30;
+const BATCH = 100; // same cap as Today, so both screens show one plan
 
 function Chip({
   active,
@@ -40,11 +41,12 @@ export default function Study() {
   const [params, setParams] = useSearchParams();
   const topicId = Number(params.get("topic_id")) || undefined;
   const level = LEVELS.find((value) => value === params.get("level"));
+  const mode = params.get("mode") === "busy" ? "busy" : "normal";
   // The queue is fetched once per visit and filter: refetching mid-session would reshuffle new cards.
   const [visit] = useState(() => Date.now());
 
   const topics = useQuery({ queryKey: qk.topics, queryFn: userApi.topics });
-  const query = { limit: BATCH, topic_id: topicId, level };
+  const query = { limit: BATCH, topic_id: topicId, level, mode } as const;
   const queue = useQuery({
     queryKey: qk.queue({ ...query, visit }),
     queryFn: () => userApi.queue(query),
@@ -52,14 +54,14 @@ export default function Study() {
     gcTime: 0,
   });
 
-  const setFilter = (key: "topic_id" | "level", value: string) => {
+  const setFilter = (key: "topic_id" | "level" | "mode", value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
     setParams(next, { replace: true });
   };
 
-  const cards = queue.data ? orderForDisplay(queue.data) : [];
+  const cards = queue.data?.items ?? [];
 
   return (
     <div className="grid gap-3">
@@ -135,10 +137,26 @@ export default function Study() {
         ))}
       </div>
 
+      <div
+        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
+        role="group"
+        aria-label="Chế độ"
+      >
+        <Chip
+          active={mode === "busy"}
+          onClick={() => setFilter("mode", mode === "busy" ? "" : "busy")}
+        >
+          Hôm nay bận
+        </Chip>
+      </div>
+
       {queue.isPending ? <Spinner /> : null}
       <ErrorNote error={queue.error} />
       {queue.data && cards.length > 0 ? (
-        <p className="text-sm text-muted">{summaryText(summarizeQueue(cards))}</p>
+        <p className="text-sm text-muted">
+          {summaryText(summarizeQueue(cards))} · khoảng{" "}
+          {queue.data.estimated_minutes} phút · {budgetText(queue.data)}
+        </p>
       ) : null}
       {queue.data ? (
         cards.length === 0 ? (
@@ -150,7 +168,7 @@ export default function Study() {
           </Card>
         ) : (
           <StudySession
-            key={`${topicId ?? ""}:${level ?? ""}`}
+            key={`${topicId ?? ""}:${level ?? ""}:${mode}`}
             cards={cards}
             source="study"
             doneText="Xong lượt ôn"

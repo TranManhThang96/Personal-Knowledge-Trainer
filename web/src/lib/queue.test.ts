@@ -1,56 +1,55 @@
 import { describe, expect, it } from "vitest";
 import type { QueueCard } from "../api/types";
-import { groupByTopic, orderForDisplay, summarizeQueue, summaryText } from "./queue";
+import { groupByTopic, summarizeQueue, summaryText } from "./queue";
 
 function card(
   question_id: number,
-  is_new: boolean,
-  due_at: string | null,
+  reason: QueueCard["reason"],
   topic: [number, string] = [1, "Toán"],
 ): QueueCard {
   return {
     question_id,
-    concept_id: 1,
-    concept_title: "Khái niệm",
+    concept_id: question_id,
+    concept_title: `Concept ${question_id}`,
     topic_id: topic[0],
     topic_name: topic[1],
     format: "flashcard",
     mastery_level: 1,
     level: "easy",
     content: {},
-    is_new,
-    due_at,
-    reason: "due",
+    is_new: reason !== "due",
+    due_at: reason === "due" ? "2026-11-01T08:00:00Z" : null,
+    reason,
   };
 }
 
-describe("queue display", () => {
-  it("shows overdue cards oldest first and new cards last", () => {
+describe("queue summary", () => {
+  it("counts every reason separately", () => {
     const cards = [
-      card(1, true, null),
-      card(2, false, "2026-11-03T08:00:00Z"),
-      card(3, false, "2026-11-01T08:00:00Z"),
-      card(4, true, null),
+      card(1, "due"),
+      card(2, "due"),
+      card(3, "cross_check"),
+      card(4, "next_level"),
+      card(5, "new_concept"),
+      card(6, "new_concept"),
     ];
-    expect(orderForDisplay(cards).map((c) => c.question_id)).toEqual([3, 2, 1, 4]);
+    expect(summarizeQueue(cards)).toEqual({
+      total: 6,
+      due: 2,
+      crossCheck: 1,
+      nextLevel: 1,
+      newConcept: 2,
+    });
   });
 
-  it("does not reorder or mutate the input", () => {
-    const cards = [card(1, true, null), card(2, false, "2026-11-01T08:00:00Z")];
-    orderForDisplay(cards);
-    expect(cards.map((c) => c.question_id)).toEqual([1, 2]);
-  });
-
-  it("counts due and new cards", () => {
-    const cards = [card(1, true, null), card(2, false, "2026-11-01T08:00:00Z"), card(3, true, null)];
-    expect(summarizeQueue(cards)).toEqual({ total: 3, due: 1, fresh: 2 });
-  });
-
-  it("words the summary for each mix", () => {
-    expect(summaryText({ total: 0, due: 0, fresh: 0 })).toBe("Không còn thẻ nào hôm nay");
-    expect(summaryText({ total: 3, due: 3, fresh: 0 })).toBe("3 đến hạn");
-    expect(summaryText({ total: 2, due: 0, fresh: 2 })).toBe("2 thẻ mới");
-    expect(summaryText({ total: 5, due: 2, fresh: 3 })).toBe("2 đến hạn · 3 thẻ mới");
+  it("words the summary for each mix and skips empty parts", () => {
+    const empty = { total: 0, due: 0, crossCheck: 0, nextLevel: 0, newConcept: 0 };
+    expect(summaryText(empty)).toBe("Không còn thẻ nào hôm nay");
+    expect(summaryText({ ...empty, total: 3, due: 3 })).toBe("3 đến hạn");
+    expect(summaryText({ ...empty, total: 2, newConcept: 2 })).toBe("2 khái niệm mới");
+    expect(
+      summaryText({ total: 8, due: 2, crossCheck: 1, nextLevel: 2, newConcept: 3 }),
+    ).toBe("2 đến hạn · 1 kiểm tra chéo · 2 câu mức tiếp theo · 3 khái niệm mới");
   });
 });
 
@@ -59,10 +58,10 @@ describe("queue grouping", () => {
     const math: [number, string] = [1, "Toán"];
     const english: [number, string] = [2, "Tiếng Anh"];
     const cards = [
-      card(1, true, null, math),
-      card(2, false, "2026-11-01T08:00:00Z", english),
-      card(3, false, "2026-11-02T08:00:00Z", english),
-      card(4, true, null, english),
+      card(1, "new_concept", math),
+      card(2, "due", english),
+      card(3, "due", english),
+      card(4, "next_level", english),
     ];
     expect(groupByTopic(cards)).toEqual([
       { topic_id: 2, topic_name: "Tiếng Anh", due: 2, fresh: 1 },
@@ -73,10 +72,11 @@ describe("queue grouping", () => {
   it("breaks ties by topic name and returns nothing for an empty queue", () => {
     const a: [number, string] = [5, "Đầu tư"];
     const b: [number, string] = [6, "Toán"];
-    expect(groupByTopic([card(1, true, null, b), card(2, true, null, a)]).map((g) => g.topic_name)).toEqual([
-      "Đầu tư",
-      "Toán",
-    ]);
+    expect(
+      groupByTopic([card(1, "new_concept", b), card(2, "new_concept", a)]).map(
+        (g) => g.topic_name,
+      ),
+    ).toEqual(["Đầu tư", "Toán"]);
     expect(groupByTopic([])).toEqual([]);
   });
 });
