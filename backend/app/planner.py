@@ -1,15 +1,16 @@
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, func, select
+from sqlalchemy import Select, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.clock import day_start
-from app.mastery import MASTERY_STREAK
+from app.insights import blind_spot_concept_ids
+from app.mastery import MASTERY_STREAK, concept_mastery
 from app.models import Attempt, Concept, Question, ReviewState, Topic, User
 
 # Seconds a learner is expected to spend on one card. The budget is spent in
@@ -32,11 +33,6 @@ FORMAT_ORDER: tuple[str, ...] = (
     "true_false",
     "short_answer",
     "scenario",
-)
-_FORMAT_RANK = case(
-    {format: index for index, format in enumerate(FORMAT_ORDER)},
-    value=Question.format,
-    else_=99,
 )
 
 Reason = Literal["due", "cross_check", "next_level", "new_concept"]
@@ -168,20 +164,120 @@ class QueueCard:
     reason: str
 
 
+PlanMode = Literal["normal", "busy"]
+
+# A question with the concept and topic names the queue card shows.
+_Row = tuple[Question, str, str]
+
+
+@dataclass(frozen=True)
+class DayPlan:
+    budget_minutes: int
+    estimated_minutes: int
+    paused_new: bool
+    cards: list[QueueCard]
+
+
+def to_minutes(seconds: int) -> int:
+    """Whole minutes, rounded up: 20 seconds of work still reads as 1 minute."""
+    return -(-seconds // 60)
+
+
+def pick_cross_check(
+    unseen: Sequence[PlanCandidate], mastery: Mapping[int, int]
+) -> list[PlanCandidate]:
+    """Per concept, the nearest unseen level above the mastered one.
+
+    `mastery` comes from `concept_mastery`, which already demands a streak of
+    CROSS_CHECK_STREAK, so a concept with mastery >= 1 qualifies.
+    """
+    best: dict[int, PlanCandidate] = {}
+    for card in unseen:
+        mastered = mastery.get(card.concept_id, 0)
+        if mastered < 1 or card.mastery_level <= mastered:
+            continue
+        current = best.get(card.concept_id)
+        if current is None or _by_priority_tier(card) < _by_priority_tier(current):
+            best[card.concept_id] = card
+    return [replace(card, reason="cross_check") for card in best.values()]
+
+
+def _introduced_ids(user_id: int) -> Select[Any]:
+    # Aliased: this select is nested in queries that already read `questions`,
+    # and an un-aliased table would be auto-correlated away and break the join.
+    asked = aliased(Question)
+    return (
+        select(asked.concept_id)
+        .join(Attempt, Attempt.question_id == asked.id)
+        .where(Attempt.user_id == user_id)
+    )
+
+
+def _seen(user_id: int, question: Any = Question) -> Any:
+    """EXISTS (a review state of this user for `question`); correlated on purpose."""
+    return exists().where(
+        ReviewState.user_id == user_id, ReviewState.question_id == question.id
+    )
+
+
+def _questions() -> Any:
+    return (
+        select(Question, Concept.title, Topic.name)
+        .join(Concept, Concept.id == Question.concept_id)
+        .join(Topic, Topic.id == Question.topic_id)
+        .where(Question.status == "published")
+    )
+
+
+def _scoped(
+    stmt: Any,
+    topic_id: int | None,
+    level: str | None,
+    question: Any = Question,
+) -> Any:
+    if topic_id is not None:
+        stmt = stmt.where(question.topic_id == topic_id)
+    if level is not None:
+        stmt = stmt.where(question.level == level)
+    return stmt
+
+
+def _candidate(
+    question: Question,
+    reason: Reason,
+    *,
+    due_at: datetime | None = None,
+    lapses: int = 0,
+    blind_spot: bool = False,
+) -> PlanCandidate:
+    return PlanCandidate(
+        question_id=question.id,
+        concept_id=question.concept_id,
+        topic_id=question.topic_id,
+        format=question.format,
+        mastery_level=question.mastery_level,
+        reason=reason,
+        due_at=due_at,
+        lapses=lapses,
+        blind_spot=blind_spot,
+    )
+
+
 async def introduced_concepts_today(
     db: AsyncSession, user_id: int, now: datetime, tz: ZoneInfo
 ) -> int:
-    """Concepts whose very first attempt happened today (local day, any context)."""
-    start = day_start(now, tz)
-    first = (
-        select(func.min(Attempt.at).label("first_at"))
-        .join(Question, Question.id == Attempt.question_id)
+    """Concepts whose first attempt, in any context (exams included), is today."""
+    first_attempts = (
+        select(Question.concept_id)
+        .join(Attempt, Attempt.question_id == Question.id)
         .where(Attempt.user_id == user_id)
         .group_by(Question.concept_id)
+        .having(func.min(Attempt.at) >= day_start(now, tz))
         .subquery()
     )
-    stmt = select(func.count()).select_from(first).where(first.c.first_at >= start)
-    return (await db.execute(stmt)).scalar_one()
+    return (
+        await db.execute(select(func.count()).select_from(first_attempts))
+    ).scalar_one()
 
 
 async def _due_cards(
@@ -222,136 +318,155 @@ async def _due_cards(
     ]
 
 
-async def _new_concept_cards(
+async def _new_concept_rows(
     db: AsyncSession,
     *,
     user_id: int,
-    limit: int,
+    quota: int,
     topic_id: int | None,
     level: str | None,
-) -> list[QueueCard]:
-    if limit <= 0:
-        return []
-    attempted_q = aliased(Question)
-    attempted = (
-        select(attempted_q.concept_id)
-        .join(Attempt, Attempt.question_id == attempted_q.id)
-        .where(Attempt.user_id == user_id)
-        .subquery()
+) -> list[_Row]:
+    """The lowest tier question of each of the first `quota` untouched concepts."""
+    candidate = aliased(Question)
+    fresh = _scoped(
+        select(candidate.concept_id).where(
+            candidate.status == "published",
+            ~_seen(user_id, candidate),
+            candidate.concept_id.not_in(_introduced_ids(user_id)),
+        ),
+        topic_id,
+        level,
+        candidate,
     )
-    reviewed_q = aliased(Question)
-    reviewed = (
-        select(reviewed_q.concept_id)
-        .join(ReviewState, ReviewState.question_id == reviewed_q.id)
-        .where(ReviewState.user_id == user_id)
-        .subquery()
+    fresh = fresh.distinct().order_by(candidate.concept_id).limit(quota)
+    stmt = _scoped(
+        _questions().where(~_seen(user_id), Question.concept_id.in_(fresh)),
+        topic_id,
+        level,
     )
-    stmt = (
-        select(Question, Concept.title, Topic.name)
-        .join(Concept, Concept.id == Question.concept_id)
-        .join(Topic, Topic.id == Question.topic_id)
-        .where(
-            Question.status == "published",
-            Question.concept_id.not_in(select(attempted.c.concept_id)),
-            Question.concept_id.not_in(select(reviewed.c.concept_id)),
-        )
-        .order_by(
-            Question.concept_id, Question.mastery_level, _FORMAT_RANK, Question.id
-        )
-    )
-    if topic_id is not None:
-        stmt = stmt.where(Question.topic_id == topic_id)
-    if level is not None:
-        stmt = stmt.where(Question.level == level)
-    picked: list[QueueCard] = []
-    seen: set[int] = set()
-    for question, concept_title, topic_name in (await db.execute(stmt)).all():
-        if question.concept_id in seen:
-            continue
-        seen.add(question.concept_id)
-        picked.append(
-            QueueCard(question, concept_title, topic_name, None, True, "new_concept")
-        )
-        if len(picked) >= limit:
-            break
-    return picked
+    best: dict[int, _Row] = {}
+    for row in (await db.execute(stmt)).all():
+        question = row[0]
+        current = best.get(question.concept_id)
+        if current is None or (
+            (question.mastery_level, FORMAT_ORDER.index(question.format), question.id)
+            < (
+                current[0].mastery_level,
+                FORMAT_ORDER.index(current[0].format),
+                current[0].id,
+            )
+        ):
+            best[question.concept_id] = (row[0], row[1], row[2])
+    return list(best.values())
 
 
-async def _next_level_cards(
-    db: AsyncSession,
-    *,
-    user_id: int,
-    limit: int,
-    topic_id: int | None,
-    level: str | None,
-) -> list[QueueCard]:
-    if limit <= 0:
-        return []
-    attempted_q = aliased(Question)
-    attempted = (
-        select(attempted_q.concept_id)
-        .join(Attempt, Attempt.question_id == attempted_q.id)
-        .where(Attempt.user_id == user_id)
-        .subquery()
-    )
-    touched = select(Attempt.question_id).where(Attempt.user_id == user_id)
-    reviewed = select(ReviewState.question_id).where(ReviewState.user_id == user_id)
-    stmt = (
-        select(Question, Concept.title, Topic.name)
-        .join(Concept, Concept.id == Question.concept_id)
-        .join(Topic, Topic.id == Question.topic_id)
-        .where(
-            Question.status == "published",
-            Question.concept_id.in_(select(attempted.c.concept_id)),
-            Question.id.not_in(touched),
-            Question.id.not_in(reviewed),
-        )
-        .order_by(Question.mastery_level, _FORMAT_RANK, Question.id)
-        .limit(limit)
-    )
-    if topic_id is not None:
-        stmt = stmt.where(Question.topic_id == topic_id)
-    if level is not None:
-        stmt = stmt.where(Question.level == level)
-    return [
-        QueueCard(question, concept_title, topic_name, None, True, "next_level")
-        for question, concept_title, topic_name in (await db.execute(stmt)).all()
-    ]
-
-
-async def build_queue(
+async def plan_day(
     db: AsyncSession,
     *,
     user: User,
     now: datetime,
     tz: ZoneInfo,
+    mode: PlanMode,
     limit: int,
     topic_id: int | None = None,
     level: str | None = None,
-) -> list[QueueCard]:
-    due = await _due_cards(
+) -> DayPlan:
+    budget = user.busy_minutes if mode == "busy" else user.daily_minutes
+    rows: dict[int, _Row] = {}
+
+    # Every due card is read, not only the first `limit`: the backlog size is
+    # what decides whether new concepts pause.
+    due_stmt = _scoped(
+        _questions()
+        .add_columns(ReviewState.due_at, ReviewState.lapses)
+        .join(ReviewState, ReviewState.question_id == Question.id)
+        .where(ReviewState.user_id == user.id, ReviewState.due_at <= now),
+        topic_id,
+        level,
+    )
+    due_rows = (await db.execute(due_stmt)).all()
+    blind = (
+        await blind_spot_concept_ids(db, user_id=user.id, now=now)
+        if due_rows
+        else set()
+    )
+    due: list[PlanCandidate] = []
+    for question, concept_title, topic_name, due_at, lapses in due_rows:
+        rows[question.id] = (question, concept_title, topic_name)
+        due.append(
+            _candidate(
+                question,
+                "due",
+                due_at=due_at,
+                lapses=lapses,
+                blind_spot=question.concept_id in blind,
+            )
+        )
+    backlog_over = sum(c.estimate_seconds for c in due) > budget * 60
+
+    unseen_stmt = _scoped(
+        _questions().where(
+            Question.concept_id.in_(_introduced_ids(user.id)), ~_seen(user.id)
+        ),
+        topic_id,
+        level,
+    )
+    unseen: list[PlanCandidate] = []
+    for question, concept_title, topic_name in (await db.execute(unseen_stmt)).all():
+        rows[question.id] = (question, concept_title, topic_name)
+        unseen.append(_candidate(question, "next_level"))
+    mastery = await concept_mastery(
         db,
         user_id=user.id,
-        now=now,
-        limit=limit,
-        topic_id=topic_id,
-        level=level,
-        lapses_only=False,
+        concept_ids=sorted({card.concept_id for card in unseen}),
     )
-    remaining = max(0, limit - len(due))
-    introduced = await introduced_concepts_today(db, user.id, now, tz)
-    quota = max(0, min(remaining, user.daily_new_concepts - introduced))
-    new = await _new_concept_cards(
-        db, user_id=user.id, limit=quota, topic_id=topic_id, level=level
+    cross_check = pick_cross_check(unseen, mastery)
+
+    quota = 0
+    if not backlog_over:
+        quota = max(
+            0,
+            user.daily_new_concepts
+            - await introduced_concepts_today(db, user.id, now, tz),
+        )
+    new_concepts: list[PlanCandidate] = []
+    if quota > 0:
+        for question, concept_title, topic_name in await _new_concept_rows(
+            db, user_id=user.id, quota=quota, topic_id=topic_id, level=level
+        ):
+            rows[question.id] = (question, concept_title, topic_name)
+            new_concepts.append(_candidate(question, "new_concept"))
+
+    selection = select_plan(
+        due=due,
+        cross_check=cross_check,
+        next_level=unseen,
+        new_concepts=new_concepts,
+        budget_seconds=budget * 60,
+        new_quota=quota,
     )
-    next_level = await _next_level_cards(
-        db,
-        user_id=user.id,
-        limit=max(0, remaining - len(new)),
-        topic_id=topic_id,
-        level=level,
+    # `limit` trims the tail of the priority order before it is interleaved,
+    # and the estimate describes what is actually returned.
+    chosen = interleave(selection.cards[:limit])
+    cards = []
+    for card in chosen:
+        question, concept_title, topic_name = rows[card.question_id]
+        cards.append(
+            QueueCard(
+                question=question,
+                concept_title=concept_title,
+                topic_name=topic_name,
+                due_at=card.due_at,
+                is_new=card.reason != "due",
+                reason=card.reason,
+            )
+        )
+    return DayPlan(
+        budget_minutes=budget,
+        estimated_minutes=to_minutes(sum(c.estimate_seconds for c in chosen)),
+        paused_new=selection.paused_new,
+        cards=cards,
     )
-    return due + new + next_level
 
 
 async def wrong_cards(

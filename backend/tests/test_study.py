@@ -33,7 +33,7 @@ async def test_queue_returns_cards_without_answers_for_every_format(
     resp = await client.get("/api/study/queue", params={"topic_id": topic.id})
 
     assert resp.status_code == 200
-    cards = resp.json()
+    cards = resp.json()["items"]
     assert len(cards) == 6
     assert {card["format"] for card in cards} == set(formats)
     assert {card["reason"] for card in cards} == {"new_concept"}
@@ -79,14 +79,16 @@ async def test_queue_honours_topic_level_and_due_first(
         )
         await s.commit()
 
-    everything = (await client.get("/api/study/queue")).json()
+    everything = (await client.get("/api/study/queue")).json()["items"]
     assert [card["question_id"] for card in everything] == [due_math.id, new_english.id]
     assert [card["reason"] for card in everything] == ["due", "new_concept"]
     filtered = (
         await client.get("/api/study/queue", params={"topic_id": english.id})
-    ).json()
+    ).json()["items"]
     assert [card["question_id"] for card in filtered] == [new_english.id]
-    by_level = (await client.get("/api/study/queue", params={"level": "easy"})).json()
+    by_level = (await client.get("/api/study/queue", params={"level": "easy"})).json()[
+        "items"
+    ]
     assert [card["question_id"] for card in by_level] == [due_math.id]
 
 

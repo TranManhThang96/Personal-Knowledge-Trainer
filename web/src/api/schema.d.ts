@@ -1173,6 +1173,19 @@ export interface components {
             /** Score */
             score: number;
         };
+        /** DayPlanOut */
+        DayPlanOut: {
+            /** Budget Minutes */
+            budget_minutes: number;
+            /** Count */
+            count: number;
+            /** Estimated Minutes */
+            estimated_minutes: number;
+            /** Items */
+            items: components["schemas"]["QueueCardOut"][];
+            /** Paused New */
+            paused_new: boolean;
+        };
         /** DayPoint */
         DayPoint: {
             /** Correct */
@@ -1532,8 +1545,11 @@ export interface components {
             mastery_level: number;
             /** Question Id */
             question_id: number;
-            /** Reason */
-            reason: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "due" | "cross_check" | "next_level" | "new_concept";
             /** Topic Id */
             topic_id: number;
             /** Topic Name */
@@ -3683,6 +3699,7 @@ export interface operations {
     queue_api_study_queue_get: {
         parameters: {
             query?: {
+                mode?: "normal" | "busy";
                 limit?: number;
                 topic_id?: number | null;
                 level?: ("easy" | "medium" | "hard" | "expert") | null;
@@ -3699,7 +3716,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QueueCardOut"][];
+                    "application/json": components["schemas"]["DayPlanOut"];
                 };
             };
             /** @description Validation Error */
