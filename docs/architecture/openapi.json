@@ -807,6 +807,34 @@
         "title": "ConceptIn",
         "type": "object"
       },
+      "ConceptInsightOut": {
+        "properties": {
+          "concept_id": {
+            "title": "Concept Id",
+            "type": "integer"
+          },
+          "has_blind_spot": {
+            "title": "Has Blind Spot",
+            "type": "boolean"
+          },
+          "mastery": {
+            "title": "Mastery",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "concept_id",
+          "title",
+          "mastery",
+          "has_blind_spot"
+        ],
+        "title": "ConceptInsightOut",
+        "type": "object"
+      },
       "ConceptOut": {
         "properties": {
           "created_at": {
@@ -2398,6 +2426,13 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptInsightOut"
+            },
+            "title": "Concepts",
+            "type": "array"
+          },
           "confidence_index": {
             "anyOf": [
               {
@@ -2424,7 +2459,8 @@
           "attempts",
           "accuracy",
           "confidence_index",
-          "assessment"
+          "assessment",
+          "concepts"
         ],
         "title": "TopicInsightOut",
         "type": "object"

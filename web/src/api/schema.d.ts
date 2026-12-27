@@ -1115,6 +1115,17 @@ export interface components {
             /** Topic Id */
             topic_id: number;
         };
+        /** ConceptInsightOut */
+        ConceptInsightOut: {
+            /** Concept Id */
+            concept_id: number;
+            /** Has Blind Spot */
+            has_blind_spot: boolean;
+            /** Mastery */
+            mastery: number;
+            /** Title */
+            title: string;
+        };
         /** ConceptOut */
         ConceptOut: {
             /**
@@ -1685,6 +1696,8 @@ export interface components {
             assessment: "Tương đối vững" | "Thiếu tự tin" | "Có dấu hiệu hiểu sai" | "Cần củng cố" | "Đang học";
             /** Attempts */
             attempts: number;
+            /** Concepts */
+            concepts: components["schemas"]["ConceptInsightOut"][];
             /** Confidence Index */
             confidence_index: number | null;
             /** Topic Id */

@@ -1,11 +1,12 @@
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.mastery import concept_mastery
 from app.models import Attempt, Concept, Question, Topic
 
 # Every figure below only looks at the last 30 days, so a topic that has
@@ -26,6 +27,14 @@ Assessment = Literal[
 
 
 @dataclass(frozen=True)
+class ConceptInsight:
+    concept_id: int
+    title: str
+    mastery: int
+    has_blind_spot: bool
+
+
+@dataclass(frozen=True)
 class TopicInsight:
     topic_id: int
     topic_name: str
@@ -33,6 +42,7 @@ class TopicInsight:
     accuracy: float | None
     confidence_index: float | None
     assessment: Assessment
+    concepts: list[ConceptInsight] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -178,13 +188,52 @@ async def _blind_spots(
     ]
 
 
+async def _concepts_by_topic(
+    db: AsyncSession, *, user_id: int, now: datetime
+) -> dict[int, list[ConceptInsight]]:
+    rows = (
+        await db.execute(
+            select(Concept.id, Concept.topic_id, Concept.title).where(
+                Concept.id.in_(
+                    select(Question.concept_id).where(Question.status == "published")
+                )
+            )
+        )
+    ).all()
+    concept_ids = [row[0] for row in rows]
+    mastery = await concept_mastery(db, user_id=user_id, concept_ids=concept_ids)
+    blind = await blind_spot_concept_ids(db, user_id=user_id, now=now)
+    grouped: dict[int, list[ConceptInsight]] = defaultdict(list)
+    for concept_id, topic_id, title in rows:
+        grouped[topic_id].append(
+            ConceptInsight(
+                concept_id=concept_id,
+                title=title,
+                mastery=mastery[concept_id],
+                has_blind_spot=concept_id in blind,
+            )
+        )
+    for concepts in grouped.values():
+        # Blind spots first, then the least mastered, so the top of the list is
+        # what needs attention.
+        concepts.sort(
+            key=lambda c: (not c.has_blind_spot, c.mastery, c.title, c.concept_id)
+        )
+    return grouped
+
+
 async def knowledge(
     db: AsyncSession, *, user_id: int, now: datetime
 ) -> KnowledgeReport:
     since = now - timedelta(days=INSIGHTS_WINDOW_DAYS)
+    concepts = await _concepts_by_topic(db, user_id=user_id, now=now)
+    topics = [
+        replace(topic, concepts=concepts.get(topic.topic_id, []))
+        for topic in await _topic_insights(db, user_id, since)
+    ]
     return KnowledgeReport(
         window_days=INSIGHTS_WINDOW_DAYS,
-        topics=await _topic_insights(db, user_id, since),
+        topics=topics,
         blind_spots=await _blind_spots(db, user_id, since),
     )
 
