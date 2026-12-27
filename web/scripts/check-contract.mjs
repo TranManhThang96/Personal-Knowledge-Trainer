@@ -68,7 +68,7 @@ for (const [path, methods] of Object.entries(REQUIRED)) {
 if (missing.length > 0) {
   console.error(`check-contract: ${missing.length} of ${total} operations are missing:`);
   for (const entry of missing) console.error(`  ${entry}`);
-  console.error("Merge the backend plans (2 and 3), run the export script, then retry.");
+  console.error("Run `make openapi` after the backend changes, then retry.");
   process.exit(1);
 }
 console.log(`check-contract: ok (${total} operations present)`);

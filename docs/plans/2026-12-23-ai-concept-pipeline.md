@@ -620,6 +620,7 @@ def downgrade() -> None:
         "error = 'Job dùng params nhóm, không chạy được sau khi downgrade' "
         "where status in ('queued', 'running')"
     )
+```
 
 - [ ] **Step 4: Sửa model** — thay toàn bộ `backend/app/models/candidate.py`:
 

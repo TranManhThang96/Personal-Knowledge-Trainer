@@ -1,6 +1,6 @@
 import pytest
 
-from app.chunking import chunk_text, distribute, plan_chunks
+from app.chunking import chunk_text, distribute
 
 
 def test_chunks_respect_the_size_limit_and_keep_every_paragraph():
@@ -70,11 +70,3 @@ def test_counts_are_split_without_losing_any_item():
     assert distribute(7, 3) == [3, 2, 2]
     assert distribute(2, 4) == [1, 1, 0, 0]
     assert distribute(0, 3) == [0, 0, 0]
-
-
-def test_plan_keeps_the_total_per_level():
-    plan = plan_chunks({"easy": 5, "hard": 1}, 3)
-
-    assert len(plan) == 3
-    assert sum(chunk.get("easy", 0) for chunk in plan) == 5
-    assert sum(chunk.get("hard", 0) for chunk in plan) == 1

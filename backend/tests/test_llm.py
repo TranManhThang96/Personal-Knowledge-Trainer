@@ -5,142 +5,170 @@ import pytest
 from openai import AsyncOpenAI
 
 from app.config import Settings
+from app.generation import GenerationGroup
 from app.llm import (
     LlmOutputError,
     OpenAiJsonLlm,
+    build_messages,
     generate_chunk,
     validate_response,
 )
-from tests.fake_llm import FakeLlm, batch, flashcard
+from tests.fake_llm import (
+    FakeLlm,
+    concept,
+    concepts,
+    flashcard_q,
+    mcq_q,
+    short_answer_q,
+)
 
-COUNTS = {"easy": 2}
+
+def group(fmt: str, mastery: int, level: str, count: int) -> GenerationGroup:
+    return GenerationGroup(format=fmt, mastery_level=mastery, level=level, count=count)
+
+
+GROUPS = [group("flashcard", 1, "easy", 2), group("mcq", 2, "medium", 1)]
 MESSAGES = [{"role": "user", "content": "x"}]
 
 
-def test_valid_output_is_validated_by_pydantic_and_kept():
-    data = batch(
-        flashcard("easy", "Lãi kép là gì?"), flashcard("easy", "Cổ phiếu là gì?")
+def test_a_concept_with_questions_in_several_formats_is_kept():
+    data = concepts(
+        concept(
+            "Lãi kép",
+            flashcard_q("Lãi kép là gì?"),
+            mcq_q("Lãi kép tính trên gì?", answer="4"),
+            summary="Lãi tính trên cả gốc và lãi cộng dồn.",
+        )
     )
 
-    items = validate_response("flashcard", data, COUNTS)
+    result = validate_response(data, GROUPS)
 
-    assert [item["content"]["front"] for item in items] == [
-        "Lãi kép là gì?",
-        "Cổ phiếu là gì?",
-    ]
-
-
-def test_items_beyond_the_requested_count_are_dropped():
-    data = batch(*(flashcard("easy", f"câu {index}") for index in range(5)))
-
-    assert len(validate_response("flashcard", data, COUNTS)) == 2
+    assert [c.title for c in result] == ["Lãi kép"]
+    assert result[0].summary == "Lãi tính trên cả gốc và lãi cộng dồn."
+    assert [q.format for q in result[0].questions] == ["flashcard", "mcq"]
+    assert result[0].questions[0].content == {
+        "front": "Lãi kép là gì?",
+        "back": "nghĩa",
+    }
 
 
-def test_unknown_level_is_an_error():
-    with pytest.raises(LlmOutputError):
-        validate_response("flashcard", batch(flashcard("expert", "a")), COUNTS)
+def test_questions_beyond_the_group_count_are_dropped():
+    data = concepts(concept("Lãi kép", *(flashcard_q(f"câu {i}") for i in range(5))))
+
+    result = validate_response(data, GROUPS)
+
+    assert [q.content["front"] for q in result[0].questions] == ["câu 0", "câu 1"]
+
+
+def test_a_concept_left_without_questions_after_dropping_is_omitted():
+    data = concepts(
+        concept("A", flashcard_q("a1"), flashcard_q("a2")),
+        concept("B", flashcard_q("b1")),
+    )
+
+    assert [c.title for c in validate_response(data, GROUPS)] == ["A"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        flashcard_q("a", mastery=3),
+        flashcard_q("a", level="hard"),
+        short_answer_q("Vì sao?"),
+    ],
+    ids=["wrong mastery", "wrong level", "format not requested"],
+)
+def test_a_triple_that_was_not_requested_is_an_error(question):
+    with pytest.raises(LlmOutputError) as excinfo:
+        validate_response(concepts(concept("A", question)), GROUPS)
+
+    assert "concepts[0].questions[0]" in str(excinfo.value)
 
 
 def test_content_failing_the_schema_is_an_error():
-    data = batch({"level": "easy", "content": {"front": "", "back": "x"}})
+    bad = flashcard_q("a")
+    bad["content"]["front"] = ""
+
     with pytest.raises(LlmOutputError) as excinfo:
-        validate_response("flashcard", data, COUNTS)
-    assert "items[0]" in str(excinfo.value)
+        validate_response(concepts(concept("A", bad)), GROUPS)
+
+    assert "concepts[0].questions[0].content" in str(excinfo.value)
 
 
-def test_a_non_string_level_is_an_output_error_not_a_type_error():
-    data = batch({"level": ["easy"], "content": {"front": "a", "back": "b"}})
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"items": []},
+        {"concepts": []},
+        {"concepts": [{"title": "", "summary": "", "questions": [flashcard_q("a")]}]},
+        {"concepts": [{"title": "A", "summary": "", "questions": []}]},
+        {"concepts": ["không phải object"]},
+        {"concepts": [{"title": "A", "summary": 3, "questions": [flashcard_q("a")]}]},
+    ],
+    ids=[
+        "old items key",
+        "empty list",
+        "blank title",
+        "no questions",
+        "not an object",
+        "summary not text",
+    ],
+)
+def test_malformed_concept_payloads_are_errors(bad):
+    with pytest.raises(LlmOutputError):
+        validate_response(bad, GROUPS)
+
+
+@pytest.mark.parametrize("mastery", ["1", True, [1]])
+def test_a_non_integer_mastery_level_is_an_output_error_not_a_type_error(mastery):
+    question = flashcard_q("a")
+    question["mastery_level"] = mastery
 
     with pytest.raises(LlmOutputError):
-        validate_response("flashcard", data, COUNTS)
+        validate_response(concepts(concept("A", question)), GROUPS)
 
 
-def test_question_candidate_keeps_type_in_stored_content():
-    data = batch(
-        {
-            "level": "easy",
-            "content": {
-                "type": "true_false",
-                "prompt": "Trời xanh?",
-                "options": ["Đúng", "Sai"],
-                "answer": "Đúng",
-                "explanation": "",
-            },
-        }
+def test_the_prompt_lists_each_group_and_only_the_requested_schemas():
+    messages = build_messages(
+        topic_name="Tài chính", chunk="Nguồn của tôi", groups=GROUPS
     )
-    [entry] = validate_response("question", data, COUNTS)
-    assert entry["content"]["type"] == "true_false"
-    with pytest.raises(LlmOutputError):
-        validate_response(
-            "question",
-            batch(
-                {
-                    "level": "easy",
-                    "content": {
-                        "type": "true_false",
-                        "prompt": "p",
-                        "options": ["a"],
-                        "answer": "a",
-                    },
-                }
-            ),
-            COUNTS,
-        )
+    text = messages[1]["content"]
 
-
-def test_missing_items_key_is_an_error():
-    with pytest.raises(LlmOutputError):
-        validate_response("flashcard", {"results": []}, COUNTS)
-
-
-def test_empty_item_list_is_an_error():
-    with pytest.raises(LlmOutputError):
-        validate_response("flashcard", {"items": []}, COUNTS)
+    assert "Tài chính" in text and "Nguồn của tôi" in text
+    assert "flashcard, mastery_level 1, level easy: tối đa 2" in text
+    assert "mcq, mastery_level 2, level medium: tối đa 1" in text
+    assert '"front"' in text and '"options"' in text
+    # Schemas of formats nobody asked for would only invite unrequested output.
+    assert "reference_answer" not in text and "situation" not in text
+    assert '"concepts"' in messages[0]["content"]
 
 
 async def test_invalid_output_is_retried_once_with_the_validation_error():
+    bad = flashcard_q("a")
+    bad["content"]["front"] = ""
     llm = FakeLlm(
         [
-            batch({"level": "easy", "content": {"front": "", "back": "x"}}),
-            batch(flashcard("easy", "Lãi kép là gì?")),
+            concepts(concept("A", bad)),
+            concepts(concept("A", flashcard_q("Lãi kép là gì?"))),
         ]
     )
 
-    items = await generate_chunk(
-        llm, kind="flashcard", topic_name="Tài chính", chunk="nguồn", counts=COUNTS
+    result = await generate_chunk(
+        llm, topic_name="Tài chính", chunk="nguồn", groups=GROUPS
     )
 
-    assert len(items) == 1
+    assert len(result) == 1
     assert len(llm.calls) == 2
-    retry_message = llm.calls[1][-1]["content"]
-    assert "sai" in retry_message
+    assert "sai" in llm.calls[1][-1]["content"]
+    assert "concepts[0].questions[0].content" in llm.calls[1][-1]["content"]
 
 
 async def test_two_invalid_answers_fail_the_chunk():
-    bad = batch({"level": "easy", "content": {"front": "", "back": "x"}})
-    llm = FakeLlm([bad, bad])
+    llm = FakeLlm([{"items": []}, {"items": []}])
 
     with pytest.raises(LlmOutputError):
-        await generate_chunk(
-            llm, kind="flashcard", topic_name="Tài chính", chunk="nguồn", counts=COUNTS
-        )
+        await generate_chunk(llm, topic_name="Tài chính", chunk="nguồn", groups=GROUPS)
 
-    assert len(llm.calls) == 2
-
-
-async def test_a_non_string_level_is_retried_instead_of_raising_type_error():
-    llm = FakeLlm(
-        [
-            batch({"level": ["easy"], "content": {"front": "a", "back": "b"}}),
-            batch(flashcard("easy", "Lãi kép là gì?")),
-        ]
-    )
-
-    items = await generate_chunk(
-        llm, kind="flashcard", topic_name="Tài chính", chunk="nguồn", counts=COUNTS
-    )
-
-    assert len(items) == 1
     assert len(llm.calls) == 2
 
 
@@ -148,15 +176,15 @@ async def test_a_non_json_first_reply_is_retried_once():
     llm = FakeLlm(
         [
             LlmOutputError("LLM không trả JSON hợp lệ"),
-            batch(flashcard("easy", "Lãi kép là gì?")),
+            concepts(concept("A", flashcard_q("Lãi kép là gì?"))),
         ]
     )
 
-    items = await generate_chunk(
-        llm, kind="flashcard", topic_name="Tài chính", chunk="nguồn", counts=COUNTS
+    result = await generate_chunk(
+        llm, topic_name="Tài chính", chunk="nguồn", groups=GROUPS
     )
 
-    assert len(items) == 1
+    assert len(result) == 1
     assert len(llm.calls) == 2
     assert "sai" in llm.calls[1][-1]["content"]
 
@@ -165,9 +193,7 @@ async def test_two_non_json_replies_fail_after_one_retry():
     llm = FakeLlm([LlmOutputError("lần một"), LlmOutputError("lần hai")])
 
     with pytest.raises(LlmOutputError):
-        await generate_chunk(
-            llm, kind="flashcard", topic_name="Tài chính", chunk="nguồn", counts=COUNTS
-        )
+        await generate_chunk(llm, topic_name="Tài chính", chunk="nguồn", groups=GROUPS)
 
     assert len(llm.calls) == 2
 
@@ -204,26 +230,26 @@ def _client_returning(payload: str) -> tuple[AsyncOpenAI, dict[str, object]]:
 
 
 async def test_openai_client_forces_json_mode_and_parses_the_reply():
-    client, seen = _client_returning('{"items": [{"level": "easy"}]}')
+    client, seen = _client_returning('{"concepts": []}')
 
     llm = OpenAiJsonLlm(
         Settings(database_url="postgresql+psycopg://x/y"), client=client
     )
     data = await llm(MESSAGES)
 
-    assert data == {"items": [{"level": "easy"}]}
+    assert data == {"concepts": []}
     assert seen["url"] == "https://gateway.test/v1/chat/completions"
     assert seen["body"]["response_format"] == {"type": "json_object"}
 
 
 async def test_openai_client_unwraps_a_fenced_json_reply():
-    client, _ = _client_returning('```json\n{"items": []}\n```')
+    client, _ = _client_returning('```json\n{"concepts": []}\n```')
 
     llm = OpenAiJsonLlm(
         Settings(database_url="postgresql+psycopg://x/y"), client=client
     )
 
-    assert await llm(MESSAGES) == {"items": []}
+    assert await llm(MESSAGES) == {"concepts": []}
 
 
 async def test_openai_client_rejects_a_non_json_reply():
@@ -255,7 +281,7 @@ async def test_a_gateway_rejecting_response_format_is_retried_without_it():
                     {
                         "index": 0,
                         "finish_reason": "stop",
-                        "message": {"role": "assistant", "content": '{"items": []}'},
+                        "message": {"role": "assistant", "content": '{"concepts": []}'},
                     }
                 ],
             },
@@ -270,6 +296,6 @@ async def test_a_gateway_rejecting_response_format_is_retried_without_it():
         Settings(database_url="postgresql+psycopg://x/y"), client=client
     )
 
-    assert await llm(MESSAGES) == {"items": []}
+    assert await llm(MESSAGES) == {"concepts": []}
     assert "response_format" in seen[0]
     assert "response_format" not in seen[1]

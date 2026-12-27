@@ -36,7 +36,12 @@ describe("job polling", () => {
 });
 
 describe("progressOf", () => {
-  const params = { kind: "question", levels: [{ level: "easy", count: 20 }, { level: "hard", count: 30 }] };
+  const params = {
+    groups: [
+      { format: "flashcard", mastery_level: 1, level: "easy", count: 20 },
+      { format: "mcq", mastery_level: 2, level: "hard", count: 30 },
+    ],
+  };
 
   it("is zero before the job reports generation", () => {
     expect(progressOf({ result: null, params })).toEqual({ done: 0, total: 50, percent: 0 });
@@ -46,6 +51,6 @@ describe("progressOf", () => {
   });
   it("caps at 100 percent and never divides by zero", () => {
     expect(progressOf({ result: { generated: 60 }, params })).toEqual({ done: 60, total: 50, percent: 100 });
-    expect(progressOf({ result: null, params: { levels: [] } })).toEqual({ done: 0, total: 0, percent: 0 });
+    expect(progressOf({ result: null, params: { groups: [] } })).toEqual({ done: 0, total: 0, percent: 0 });
   });
 });

@@ -391,7 +391,16 @@ async def make_job(
                 source_id=source_id,
                 topic_id=topic_id,
                 params=params
-                or {"kind": "flashcard", "levels": [{"level": "easy", "count": 1}]},
+                or {
+                    "groups": [
+                        {
+                            "format": "flashcard",
+                            "mastery_level": 1,
+                            "level": "easy",
+                            "count": 1,
+                        }
+                    ]
+                },
                 status=status,
                 created_by=user.id,
             )

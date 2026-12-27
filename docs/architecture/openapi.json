@@ -371,6 +371,18 @@
             "title": "Blocking",
             "type": "boolean"
           },
+          "concept_key": {
+            "title": "Concept Key",
+            "type": "string"
+          },
+          "concept_summary": {
+            "title": "Concept Summary",
+            "type": "string"
+          },
+          "concept_title": {
+            "title": "Concept Title",
+            "type": "string"
+          },
           "content": {
             "additionalProperties": true,
             "title": "Content",
@@ -378,6 +390,10 @@
           },
           "content_hash": {
             "title": "Content Hash",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
             "type": "string"
           },
           "id": {
@@ -388,13 +404,24 @@
             "title": "Job Id",
             "type": "integer"
           },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
           "level": {
             "title": "Level",
             "type": "string"
+          },
+          "mastery_level": {
+            "title": "Mastery Level",
+            "type": "integer"
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
           },
           "similar": {
             "items": {
@@ -422,14 +449,19 @@
         "required": [
           "id",
           "job_id",
+          "format",
+          "mastery_level",
           "level",
-          "kind",
+          "concept_title",
+          "concept_summary",
+          "concept_key",
           "content",
           "content_hash",
           "status",
           "similar",
           "similarity",
-          "blocking"
+          "blocking",
+          "question_id"
         ],
         "title": "CandidateOut",
         "type": "object"
@@ -464,19 +496,56 @@
               }
             ],
             "title": "Level"
+          },
+          "mastery_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  4
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mastery Level"
           }
         },
         "title": "CandidatePatch",
         "type": "object"
       },
+      "CommitConcept": {
+        "properties": {
+          "concept": {
+            "$ref": "#/components/schemas/ConceptRef"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/CommitQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "concept",
+          "questions"
+        ],
+        "title": "CommitConcept",
+        "type": "object"
+      },
       "CommitIn": {
         "properties": {
-          "items": {
+          "concepts": {
             "items": {
-              "$ref": "#/components/schemas/CommitItem"
+              "$ref": "#/components/schemas/CommitConcept"
             },
             "minItems": 1,
-            "title": "Items",
+            "title": "Concepts",
             "type": "array"
           },
           "publish": {
@@ -486,12 +555,46 @@
           }
         },
         "required": [
-          "items"
+          "concepts"
         ],
         "title": "CommitIn",
         "type": "object"
       },
-      "CommitItem": {
+      "CommitOut": {
+        "properties": {
+          "concepts_created": {
+            "title": "Concepts Created",
+            "type": "integer"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/CommittedQuestionOut"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "integer"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "saved",
+          "skipped",
+          "questions",
+          "concepts_created"
+        ],
+        "title": "CommitOut",
+        "type": "object"
+      },
+      "CommitQuestion": {
         "properties": {
           "candidate_id": {
             "title": "Candidate Id",
@@ -514,6 +617,25 @@
             "title": "Force",
             "type": "boolean"
           },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "flashcard",
+                  "vocab",
+                  "mcq",
+                  "true_false",
+                  "short_answer",
+                  "scenario"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
           "include": {
             "default": true,
             "title": "Include",
@@ -535,41 +657,107 @@
               }
             ],
             "title": "Level"
+          },
+          "mastery_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  4
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mastery Level"
           }
         },
         "required": [
           "candidate_id"
         ],
-        "title": "CommitItem",
+        "title": "CommitQuestion",
         "type": "object"
       },
-      "CommitOut": {
+      "CommittedQuestionOut": {
         "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/QuestionOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "saved": {
-            "title": "Saved",
+          "concept_id": {
+            "title": "Concept Id",
             "type": "integer"
           },
-          "skipped": {
-            "items": {
-              "$ref": "#/components/schemas/SkippedOut"
-            },
-            "title": "Skipped",
-            "type": "array"
+          "content": {
+            "additionalProperties": true,
+            "title": "Content",
+            "type": "object"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "mastery_level": {
+            "title": "Mastery Level",
+            "type": "integer"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "topic_id": {
+            "title": "Topic Id",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
           }
         },
         "required": [
-          "saved",
-          "skipped",
-          "items"
+          "id",
+          "topic_id",
+          "concept_id",
+          "format",
+          "mastery_level",
+          "level",
+          "content",
+          "status",
+          "content_hash",
+          "source_id",
+          "created_at",
+          "updated_at"
         ],
-        "title": "CommitOut",
+        "title": "CommittedQuestionOut",
         "type": "object"
       },
       "ConceptDraft": {
@@ -698,6 +886,42 @@
           }
         },
         "title": "ConceptPatch",
+        "type": "object"
+      },
+      "ConceptRef": {
+        "description": "Concept có sẵn (`id`) hoặc concept mới (`title` + `summary`).",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "ConceptRef",
         "type": "object"
       },
       "CriterionOut": {
@@ -928,6 +1152,57 @@
         "title": "ExamPatch",
         "type": "object"
       },
+      "GenerationGroup": {
+        "description": "Một dòng của bảng nhóm: sinh `count` câu `format` ở mức `mastery_level`.",
+        "properties": {
+          "count": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "format": {
+            "enum": [
+              "flashcard",
+              "vocab",
+              "mcq",
+              "true_false",
+              "short_answer",
+              "scenario"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "easy",
+              "medium",
+              "hard",
+              "expert"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "mastery_level": {
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "title": "Mastery Level",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "mastery_level",
+          "level",
+          "count"
+        ],
+        "title": "GenerationGroup",
+        "type": "object"
+      },
       "GradeIn": {
         "properties": {
           "grade": {
@@ -1112,22 +1387,17 @@
       "JobParams": {
         "description": "Tham số job, dùng chung cho API và dịch vụ sinh nội dung.",
         "properties": {
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "levels": {
+          "groups": {
             "items": {
-              "$ref": "#/components/schemas/LevelCount"
+              "$ref": "#/components/schemas/GenerationGroup"
             },
             "minItems": 1,
-            "title": "Levels",
+            "title": "Groups",
             "type": "array"
           }
         },
         "required": [
-          "kind",
-          "levels"
+          "groups"
         ],
         "title": "JobParams",
         "type": "object"
@@ -1159,32 +1429,6 @@
           "blind_spots"
         ],
         "title": "KnowledgeOut",
-        "type": "object"
-      },
-      "LevelCount": {
-        "properties": {
-          "count": {
-            "maximum": 50.0,
-            "minimum": 1.0,
-            "title": "Count",
-            "type": "integer"
-          },
-          "level": {
-            "enum": [
-              "easy",
-              "medium",
-              "hard",
-              "expert"
-            ],
-            "title": "Level",
-            "type": "string"
-          }
-        },
-        "required": [
-          "level",
-          "count"
-        ],
-        "title": "LevelCount",
         "type": "object"
       },
       "LineOut": {

@@ -22,9 +22,59 @@ class FakeLlm:
         return item
 
 
-def flashcard(level: str, front: str, back: str = "nghĩa") -> dict[str, Any]:
-    return {"level": level, "content": {"front": front, "back": back}}
+def flashcard_q(
+    front: str, back: str = "nghĩa", *, level: str = "easy", mastery: int = 1
+) -> dict[str, Any]:
+    return {
+        "format": "flashcard",
+        "mastery_level": mastery,
+        "level": level,
+        "content": {"front": front, "back": back},
+    }
 
 
-def batch(*items: dict[str, Any]) -> dict[str, Any]:
-    return {"items": list(items)}
+def mcq_q(
+    prompt: str,
+    *,
+    answer: str = "4",
+    options: list[str] | None = None,
+    level: str = "medium",
+    mastery: int = 2,
+) -> dict[str, Any]:
+    return {
+        "format": "mcq",
+        "mastery_level": mastery,
+        "level": level,
+        "content": {
+            "prompt": prompt,
+            "options": options or ["3", "4", "5"],
+            "answer": answer,
+            "explanation": "Vì sao",
+        },
+    }
+
+
+def short_answer_q(
+    prompt: str, *, level: str = "medium", mastery: int = 3
+) -> dict[str, Any]:
+    return {
+        "format": "short_answer",
+        "mastery_level": mastery,
+        "level": level,
+        "content": {
+            "prompt": prompt,
+            "reference_answer": "Đáp án mẫu",
+            "key_points": ["ý một", "ý hai"],
+            "explanation": "",
+        },
+    }
+
+
+def concept(
+    title: str, *questions: dict[str, Any], summary: str = ""
+) -> dict[str, Any]:
+    return {"title": title, "summary": summary, "questions": list(questions)}
+
+
+def concepts(*items: dict[str, Any]) -> dict[str, Any]:
+    return {"concepts": list(items)}

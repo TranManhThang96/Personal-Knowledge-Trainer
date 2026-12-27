@@ -105,7 +105,7 @@ async def add_job(
         raise HTTPException(
             status_code=422,
             detail=(
-                f"Tổng số item {body.params.total} vượt giới hạn "
+                f"Tổng số câu {body.params.total} vượt giới hạn "
                 f"{settings.max_job_items} mỗi job"
             ),
         )

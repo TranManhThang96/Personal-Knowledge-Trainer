@@ -35,7 +35,7 @@ export QUIZZ_ADMIN_PASSWORD := $(ADMIN_PASSWORD)
 endif
 
 .PHONY: help install hooks install-e2e db-check db-shell reset-db \
-	migrate admin api web build-web preview test test-backend test-web \
+	migrate admin api web fake-llm build-web preview test test-backend test-web \
 	check check-backend check-web e2e openapi precommit db-extensions
 
 help:
@@ -48,6 +48,7 @@ help:
 	@echo "  make admin         tạo tài khoản admin (ADMIN_USER, ADMIN_PASSWORD tuỳ chọn)"
 	@echo "  make api           chạy FastAPI ở 127.0.0.1:$(APP_PORT)"
 	@echo "  make web           chạy Vite ở $(APP_ORIGIN)"
+	@echo "  make fake-llm      gateway LLM giả cho e2e (cổng 9101); API: QUIZZ_LLM_BASE_URL=http://127.0.0.1:9101/v1"
 	@echo ""
 	@echo "  make test          test backend + web"
 	@echo "  make check         lint/typecheck/build backend + web"
@@ -113,6 +114,9 @@ api: db-check
 
 web:
 	pnpm --dir web run dev --host $(APP_HOST) --port $(WEB_PORT) --strictPort
+
+fake-llm:
+	node web/e2e/support/fake-llm.mjs
 
 build-web:
 	pnpm --dir web run build

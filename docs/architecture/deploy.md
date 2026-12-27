@@ -238,3 +238,8 @@ E2E_ADMIN_USER=<tên> E2E_ADMIN_PASSWORD=<mật khẩu> deploy/smoke/run-e2e.sh
 `run-e2e.sh` dựng edge, chạy `pnpm exec playwright test`, rồi dọn edge. Edge dùng zone `quizz_login` tốc độ `600r/m` thay cho `10r/m` của production, vì một lượt test đăng nhập nhiều lần; giới hạn thật vẫn nằm ở `deploy/nginx/quizz-limit.conf`.
 
 Lưu ý: mỗi lượt chạy tạo dữ liệu mới (`e2e-*`, chủ đề `E2E ...`, item, đề) trong database của stack. Chỉ chạy trên database dựng riêng, đừng chạy trên dữ liệu thật; muốn dọn thì drop schema hoặc tạo lại database trong `infra/`. Bước sai mật khẩu trong `auth.spec.ts` tính là một lần đăng nhập sai cho IP `127.0.0.1`; chạy lại hơn 5 lượt trong 15 phút sẽ khóa đăng nhập, mở lại bằng lệnh ở mục "Mở khóa đăng nhập" phía trên.
+
+Spec `admin-sources` có một test sinh job nhiều format cần gateway LLM giả: chạy `make fake-llm`
+(cổng 9101), khởi động API với `QUIZZ_LLM_BASE_URL=http://127.0.0.1:9101/v1` (compose: đặt biến
+này trong `deploy/.env` thành địa chỉ host mà container `api` tới được) và truyền
+`E2E_FAKE_LLM=1`. Không đặt biến thì test đó tự bỏ qua; các test còn lại không cần LLM.
