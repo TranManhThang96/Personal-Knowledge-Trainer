@@ -1,33 +1,35 @@
 import type { QueueCard } from "../api/types";
 
-/** Due cards first (oldest due date first), new cards after, input order kept otherwise. */
-export function orderForDisplay(cards: readonly QueueCard[]): QueueCard[] {
-  const dueTime = (card: QueueCard): number => {
-    const parsed = card.due_at ? Date.parse(card.due_at) : Number.NaN;
-    // A due card without a timestamp sorts last instead of producing NaN.
-    return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
-  };
-  const due = cards.filter((card) => !card.is_new).sort((a, b) => dueTime(a) - dueTime(b));
-  const fresh = cards.filter((card) => card.is_new);
-  return [...due, ...fresh];
-}
+// The server already returns cards in study order, interleaved across topics
+// and concepts. Do not re-sort them here: that would undo the interleaving.
 
 export interface QueueSummary {
   total: number;
   due: number;
-  fresh: number;
+  crossCheck: number;
+  nextLevel: number;
+  newConcept: number;
 }
 
 export function summarizeQueue(cards: readonly QueueCard[]): QueueSummary {
-  const fresh = cards.filter((card) => card.is_new).length;
-  return { total: cards.length, due: cards.length - fresh, fresh };
+  const count = (reason: QueueCard["reason"]) =>
+    cards.filter((card) => card.reason === reason).length;
+  return {
+    total: cards.length,
+    due: count("due"),
+    crossCheck: count("cross_check"),
+    nextLevel: count("next_level"),
+    newConcept: count("new_concept"),
+  };
 }
 
 export function summaryText(summary: QueueSummary): string {
   if (summary.total === 0) return "Không còn thẻ nào hôm nay";
   const parts: string[] = [];
   if (summary.due > 0) parts.push(`${summary.due} đến hạn`);
-  if (summary.fresh > 0) parts.push(`${summary.fresh} thẻ mới`);
+  if (summary.crossCheck > 0) parts.push(`${summary.crossCheck} kiểm tra chéo`);
+  if (summary.nextLevel > 0) parts.push(`${summary.nextLevel} câu mức tiếp theo`);
+  if (summary.newConcept > 0) parts.push(`${summary.newConcept} khái niệm mới`);
   return parts.join(" · ");
 }
 
@@ -53,6 +55,8 @@ export function groupByTopic(cards: readonly QueueCard[]): TopicGroup[] {
     groups.set(card.topic_id, group);
   }
   return [...groups.values()].sort(
-    (a, b) => b.due + b.fresh - (a.due + a.fresh) || a.topic_name.localeCompare(b.topic_name, "vi"),
+    (a, b) =>
+      b.due + b.fresh - (a.due + a.fresh) ||
+      a.topic_name.localeCompare(b.topic_name, "vi"),
   );
 }

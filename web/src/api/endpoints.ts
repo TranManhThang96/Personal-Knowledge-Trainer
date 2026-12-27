@@ -15,6 +15,7 @@ import type {
   CandidatePatch,
   CommitBody,
   CommitResult,
+  DayPlan,
   DuplicateResult,
   ExamDetail,
   ExamPreview,
@@ -80,7 +81,7 @@ export const authApi = {
 
 export const userApi = {
   topics: () => api.get<TopicCard[]>("/api/topics"),
-  queue: (query: Query<"/api/study/queue">) => api.get<QueueCard[]>("/api/study/queue", query),
+  queue: (query: Query<"/api/study/queue">) => api.get<DayPlan>("/api/study/queue", query),
   wrong: (limit: number) => api.get<QueueCard[]>("/api/review/wrong", { limit }),
   reveal: (questionId: number) =>
     api.post<Reveal>(`/api/study/questions/${questionId}/reveal`),

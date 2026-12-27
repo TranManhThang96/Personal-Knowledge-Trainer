@@ -1,11 +1,13 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { qk, userApi } from "../../api/endpoints";
+import { PlanCard } from "../../components/app/PlanCard";
 import { ProgressRing } from "../../components/app/ProgressRing";
 import { InstallBanner } from "../../components/app/InstallBanner";
 import { StreakStrip } from "../../components/app/StreakStrip";
 import { TopicProgress, type TopicRow } from "../../components/app/TopicProgress";
-import { Card, ErrorNote, LinkButton, Spinner } from "../../components/ui";
+import { Card, ErrorNote, Spinner } from "../../components/ui";
 import { Icon } from "../../components/ui/icon";
 import { progressOf, weekDays } from "../../lib/dashboard";
 import { groupByTopic } from "../../lib/queue";
@@ -13,9 +15,12 @@ import { groupByTopic } from "../../lib/queue";
 export default function Today() {
   const client = useQueryClient();
   const stats = useQuery({ queryKey: qk.stats, queryFn: userApi.stats });
+  const [busy, setBusy] = useState(false);
+  const mode = busy ? "busy" : "normal";
   const queue = useQuery({
-    queryKey: qk.queue({ limit: 100, view: "today" }),
-    queryFn: () => userApi.queue({ limit: 100 }),
+    queryKey: qk.queue({ limit: 100, mode, view: "today" }),
+    queryFn: () => userApi.queue({ limit: 100, mode }),
+    placeholderData: keepPreviousData,
   });
   const wrong = useQuery({
     queryKey: qk.wrong,
@@ -42,7 +47,7 @@ export default function Today() {
     done: data.reviews_today,
   });
 
-  const groups = queue.data ? groupByTopic(queue.data) : [];
+  const groups = queue.data ? groupByTopic(queue.data.items) : [];
   const rows: TopicRow[] = (series.data?.topics ?? [])
     .filter((topic) => topic.published > 0 || topic.seen > 0)
     .map((topic) => ({
@@ -95,12 +100,15 @@ export default function Today() {
             <p className="font-display text-xl font-semibold">
               {remaining > 0 ? `Còn ${remaining} thẻ` : "Đã xong hôm nay"}
             </p>
-            <LinkButton to="/study">
-              {remaining > 0 ? "Bắt đầu ôn" : "Ôn thêm"}
-            </LinkButton>
           </div>
         </div>
       </Card>
+
+      {queue.data ? (
+        <PlanCard plan={queue.data} busy={busy} onBusyChange={setBusy} />
+      ) : (
+        <ErrorNote error={queue.error} />
+      )}
 
       <div className="grid grid-cols-3 gap-2">
         <Card className="grid gap-1 p-3 text-center">
