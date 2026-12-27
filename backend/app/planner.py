@@ -220,6 +220,10 @@ def _seen(user_id: int, question: Any = Question) -> Any:
     )
 
 
+def _attempted_ids(user_id: int) -> Select[Any]:
+    return select(Attempt.question_id).where(Attempt.user_id == user_id)
+
+
 def _questions() -> Any:
     return (
         select(Question, Concept.title, Topic.name)
@@ -406,7 +410,9 @@ async def plan_day(
 
     unseen_stmt = _scoped(
         _questions().where(
-            Question.concept_id.in_(_introduced_ids(user.id)), ~_seen(user.id)
+            Question.concept_id.in_(_introduced_ids(user.id)),
+            ~_seen(user.id),
+            Question.id.not_in(_attempted_ids(user.id)),
         ),
         topic_id,
         level,
