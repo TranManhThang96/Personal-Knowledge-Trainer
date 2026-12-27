@@ -176,3 +176,23 @@ Dev/test: `make db-extensions`. Production: chạy `deploy/extensions.sql` bằn
   trước vẫn còn trong DB để duyệt.
 - Embeddings lỗi: log warning, candidate dùng trigram.
 - Job `queued`/`running` lúc upgrade `0012` chạy lại với `params` đã dịch sang `groups`.
+
+## Chấm câu tự luận bằng AI
+
+- Module `backend/app/grading.py`: `grade_answer(llm, *, format, content, answer, timeout)` gọi
+  gateway qua `JsonLlm` (cùng `app.state.grader`, khởi tạo trong `create_app`), không đụng DB.
+- Tiêu chí: `short_answer` → `accuracy, understanding, explanation, completeness`;
+  `scenario` → `accuracy, understanding, tradeoffs, completeness`. Mỗi tiêu chí `0..10` +
+  `rationale`; `total_score` = trung bình làm tròn 1 chữ số (half-up); dải grade trong
+  `GRADE_BANDS`: `< 4` → `again`, `4 ≤ total < 6` → `hard`, `6 ≤ total < 8.5` → `good`,
+  `≥ 8.5` → `easy`.
+- Prompt: ngôn ngữ câu hỏi; chỉ dựa vào `reference_answer`/`key_points`/`tradeoffs`, không
+  kiến thức ngoài; nghiêm khắc; câu trả lời người học chỉ là dữ liệu trong user message.
+- Lỗi JSON/schema (thiếu/thừa/trùng tiêu chí, điểm ngoài `0..10`, NaN) → retry đúng một lần
+  kèm lý do; vẫn sai hoặc `LlmError` → `evaluation=null`. `QUIZZ_GRADING_TIMEOUT_SECONDS`
+  (mặc định 20s) là tổng cho cả lần gọi đầu + retry; hết giờ thì cancel request và trả `null`.
+- `POST /api/study/attempts` cho câu mở commit attempt (chưa grade) trước, chấm ngoài
+  transaction; thành công ghi `ai_evaluations` (`source='ai'`, `model=QUIZZ_LLM_MODEL`) và trả
+  `attempt.evaluation`; mọi trường hợp trả `needs_self_grade=true`, `reference_answer`,
+  `key_points`, `tradeoffs`. AI chỉ gợi ý — người học chốt qua `/grade` (ghi `source='human'`
+  khi sửa điểm), lúc đó FSRS mới đổi.
