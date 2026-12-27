@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { qk, userApi } from "../../api/endpoints";
+import { ConceptList } from "../../components/app/ConceptList";
 import { Heatmap } from "../../components/app/Heatmap";
 import { TopicMastery } from "../../components/app/TopicMastery";
 import { Card, ErrorNote, PageTitle, Spinner } from "../../components/ui";
@@ -72,6 +73,7 @@ export default function Insights() {
                   Chính xác {formatAccuracy(topic.accuracy)} · Tự tin{" "}
                   {formatIndex(topic.confidence_index)} · {topic.attempts} lượt
                 </p>
+                <ConceptList concepts={topic.concepts} />
               </li>
             ))}
           </ul>

@@ -40,6 +40,7 @@ export type SeriesDay = StatsSeries["days"][number];
 export type TopicStat = StatsSeries["topics"][number];
 export type Knowledge = Res<"/api/insights/knowledge", "get">;
 export type TopicInsight = Knowledge["topics"][number];
+export type ConceptInsight = TopicInsight["concepts"][number];
 export type BlindSpot = Knowledge["blind_spots"][number];
 export type Assessment = TopicInsight["assessment"];
 export type AttemptSummary = Res<"/api/attempts", "get">[number];
