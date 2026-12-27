@@ -12,6 +12,7 @@ from app.attempts import (
     AttemptResult,
     InvalidAttempt,
     confirm_grade,
+    grade_open_attempt,
     record_attempt,
 )
 from app.auth.deps import get_current_user
@@ -129,7 +130,7 @@ def _card_out(card: QueueCard) -> QueueCardOut:
 def _evaluation_out(row: AiEvaluation) -> EvaluationOut:
     return EvaluationOut(
         criteria=[CriterionOut.model_validate(item) for item in row.criteria],
-        total_score=row.total_score,
+        total_score=round(row.total_score, 1),
         suggested_grade=row.suggested_grade,
         feedback=row.feedback,
         source=row.source,
@@ -189,6 +190,7 @@ async def reveal(
 @router.post("/study/attempts", response_model=AttemptOut)
 async def create_attempt(
     body: AttemptIn,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> AttemptOut:
@@ -217,6 +219,15 @@ async def create_attempt(
         await db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()
+    # Câu mở: attempt chưa có grade đã được commit ở trên; chấm AI ngoài transaction,
+    # lỗi/timeout thì trả evaluation=null để người học tự chấm (needs_self_grade).
+    result = await grade_open_attempt(
+        db,
+        result=result,
+        grader=request.app.state.grader,
+        timeout=request.app.state.settings.grading_timeout_seconds,
+        model=request.app.state.settings.llm_model,
+    )
     return _attempt_out(result)
 
 

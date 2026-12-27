@@ -36,6 +36,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     engine = make_engine(settings.database_url)
     sessionmaker = make_sessionmaker(engine)
     embedder = OpenAiEmbeddings(settings) if settings.embedding_model else None
+    # Grader dùng chung cấu hình gateway; giới hạn thời gian thật là
+    # asyncio.timeout(grading_timeout_seconds) trong grade_answer, không phải timeout 120s của client.
+    grader = OpenAiJsonLlm(settings)
     runner = GenerationRunner(
         engine=engine,
         sessionmaker=sessionmaker,
@@ -67,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.sessionmaker = sessionmaker
     app.state.embedder = embedder
+    app.state.grader = grader
 
     @app.get("/api/health", tags=["ops"])
     async def health(db: AsyncSession = Depends(get_db)) -> dict[str, str]:

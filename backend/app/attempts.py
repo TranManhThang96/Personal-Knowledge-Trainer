@@ -1,5 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Any, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +11,8 @@ from app.content import (
     ChoiceContent,
     parse_content,
 )
+from app.grading import criteria_json, grade_answer
+from app.llm import JsonLlm
 from app.models import AiEvaluation, Attempt, Question
 from app.reviews import update_review_state
 from app.srs import Grade
@@ -151,3 +154,43 @@ async def latest_evaluation(db: AsyncSession, attempt_id: int) -> AiEvaluation |
         .limit(1)
     )
     return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def grade_open_attempt(
+    db: AsyncSession,
+    *,
+    result: AttemptResult,
+    grader: JsonLlm,
+    timeout: float,
+    model: str,
+) -> AttemptResult:
+    """Chấm gợi ý cho câu mở đã commit; lỗi/hết giờ thì trả y nguyên result.
+
+    Chỉ gọi sau khi attempt đã commit (không transaction, không advisory lock nào
+    đang giữ), nên một lời gọi LLM chậm tới `timeout` giây không chặn người khác.
+    """
+    question = result.question
+    if question.format not in OPEN_FORMATS or result.attempt.grade is not None:
+        return result
+    stored = cast(dict[str, Any], result.attempt.answer or {})
+    suggestion = await grade_answer(
+        grader,
+        format=question.format,
+        content=question.content,
+        answer=str(stored.get("text", "")),
+        timeout=timeout,
+    )
+    if suggestion is None:
+        return result
+    row = AiEvaluation(
+        attempt_id=result.attempt.id,
+        source="ai",
+        model=model,
+        criteria=criteria_json(suggestion),
+        total_score=suggestion.total_score,
+        suggested_grade=suggestion.suggested_grade,
+        feedback=suggestion.feedback,
+    )
+    db.add(row)
+    await db.commit()
+    return replace(result, evaluation=row)
